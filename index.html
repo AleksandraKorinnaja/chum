@@ -2068,7 +2068,8 @@ resize(); addEventListener('resize', resize);
    table per stage, scripted events (swarms, encirclements, elites, bosses),
    weapon + passive slots with evolutions, and permanent meta progression.
    ========================================================================== */
-const RUN_LENGTH = 15*60;          // a full run lasts 15:00 — survive it to hear the Dinner Bell
+const RUN_LENGTH = 20*60;          // a full run lasts 20:00 — survive it to hear the Dinner Bell
+const STAGE_CLOCK = 900/RUN_LENGTH; // the wave tables and events were written for a 15:00 run; they play out stretched to fit
 const MAX_WEAPONS = 6, MAX_PASSIVES = 6, WEAPON_MAX_LV = 8;
 
 /* ---------- Cats (enemies) ----------
@@ -2198,7 +2199,7 @@ const STAGES = [
     key:'meadow', name:'Cat Town', swatch:'#b3a48c', roster:'town',
     desc:'Area 1 · The cobbled streets behind the harbor, full of house cats. A gentle start.',
     floor:'cobble', deco:'town', prop:'crate', night:false, bandH:0,
-    hpMul:1, spdMul:1, goldMul:1, lootMul:1, unlock:null,
+    hpMul:1, spdMul:1, goldMul:1, lootMul:1, xpMul:1, unlock:null,
     waves:[
       [['kitten'],10,1.1], [['kitten'],20,0.9], [['kitten','shades'],28,0.8],
       [['shades','kitten'],32,0.7], [['shades','wizard'],34,0.7], [['kitten','shades','wizard'],45,0.55],
@@ -2218,7 +2219,7 @@ const STAGES = [
     key:'market', name:'Willow Park', swatch:'#8CAE4E', roster:'park',
     desc:'Area 2 · Grass, flowers and a duck pond, full of foxes, owls, bears and stranger park cats. Faster cats, more gold.',
     floor:'meadow', deco:'grass', prop:'basket', night:false, bandH:0,
-    hpMul:1.25, spdMul:1.1, goldMul:1.4, lootMul:1.6,   // tougher cats mean fewer feeds, so each one drops more often
+    hpMul:1.25, spdMul:1.1, goldMul:1.4, lootMul:1.6, xpMul:1.25,   // tougher cats mean fewer feeds, so each one drops more often
     unlock:{type:'allCats', stage:'meadow', text:'Find every cat in Cat Town (Sebastian too!)'},
     waves:[
       [['kitten','shades'],12,1.0], [['shades'],22,0.85], [['shades','roomba'],28,0.75],
@@ -2239,7 +2240,7 @@ const STAGES = [
     key:'pier', name:'Sunny Beach', swatch:'#e8d29a', roster:'sea',
     desc:'Area 3 · Sand, shells and surf. The sea cats come ashore. Toughest, richest.',
     floor:'sand', deco:'beach', prop:'barrel', night:false, bandH:0,
-    hpMul:1.5, spdMul:1.15, goldMul:1.8, lootMul:1.8,
+    hpMul:1.5, spdMul:1.15, goldMul:1.8, lootMul:1.8, xpMul:1.5,
     unlock:{type:'stageTime', stage:'market', sec:600, text:'Survive 10:00 in Willow Park'},
     waves:[
       [['kitten','wizard'],12,1.0], [['wizard','kitten'],20,0.9], [['wizard','shades'],26,0.8],
@@ -2365,7 +2366,7 @@ const CHARACTERS = [
     unlock:{type:'boss', text:'Feed a boss cat (Big Cream Cat or Narwhal Cat)'} },
   { key:'annie', name:'Anchor Annie',   weapon:'anchor',     hue:30,
     bonus:'+20% damage, −10% speed', mods:{might:0.20, moveSpeed:-0.10},
-    unlock:{type:'clear', text:'Survive a full 15:00 run'} },
+    unlock:{type:'clear', text:'Survive a full 20:00 run'} },
 ];
 
 /* ---------- Bait Shop (permanent upgrades bought with gold) ---------- */
@@ -3966,13 +3967,14 @@ function spawnPoint(pad=50){
   if(band) y = clamp(y, band.top+26, band.bottom-26);
   return {x, y};
 }
-function hpScale(){ return stage.hpMul * (1 + Math.floor(runT/60)*0.12); }
+function hpScale(){ return stage.hpMul * (1 + Math.floor(runT*STAGE_CLOCK/60)*0.12); }
 function spawnEnemy(key, opts={}){
   key = catFor(stage, key);                       // each area swaps in its own cats
   const def = ENEMIES[key];
   const p = opts.pos || spawnPoint();
-  const elite = !!opts.elite, minute = Math.floor(runT/60);
-  const hp = def.hp * hpScale() * (elite ? 10 : 1);
+  const elite = !!opts.elite, minute = Math.floor(runT*STAGE_CLOCK/60);
+  const hp = def.hp * hpScale() * heatHp() * (elite ? 10 : 1);
+  if(typeof debuted !== "undefined") debuted.add(key);
   const c = {
     x:p.x, y:p.y, def, ai:def.ai, r:def.r*(elite?1.5:1), hp, maxHp:hp,
     speed:def.speed*stage.spdMul*(elite?1.05:1)*rand(0.92,1.08),
@@ -3987,7 +3989,8 @@ function spawnEnemy(key, opts={}){
 function runEvents(){
   const evs = stage.events;
   while(eventIdx < evs.length && runT >= evs[eventIdx][0]){
-    const [, type, rawKey, n] = evs[eventIdx++];
+    const [, type, rawKey, n0] = evs[eventIdx++];
+    const n = Math.max(4, Math.round((n0||0)*FEED_CROWD));     // swarms and rings shrink with the crowd
     const key = rawKey ? catFor(stage, rawKey) : rawKey;
     const reach = Math.max(W,H)*0.6 + 80;
     if(type==='swarm'){
@@ -4023,11 +4026,18 @@ function runEvents(){
     }
   }
 }
-const WAVE_MIN = 45;         // seconds per wave: new kinds of cats join every 45 s (was a minute)
+const WAVE_MIN = 45/STAGE_CLOCK;   // seconds per wave: new kinds of cats join every 60 s (45 s when runs were 15:00)
+// swarms, rings, elites and bosses land on their wave's peak (60% of the way in); a second one in the same wave 6 s later
+for(const s of STAGES){
+  const used = {};
+  for(const e of s.events){ e[0] /= STAGE_CLOCK; const w = Math.floor(e[0]/WAVE_MIN), k = used[w] = (used[w]||0) + 1; e[0] = Math.min(RUN_LENGTH - 5, w*WAVE_MIN + Math.round(WAVE_MIN*0.6) + (k - 1)*6); }
+  s.events.sort((a, b)=>a[0] - b[0]);
+}
 function runSpawns(dt){
   // the crowd (how many, how often) follows the old minute-by-minute pace; only the cat TYPES move ahead every WAVE_MIN seconds
-  const W = stage.waves, minute = Math.min(W.length-1, Math.floor(runT/60)), typeWave = Math.min(W.length-1, Math.floor(runT/WAVE_MIN));
-  const [, minCount, interval] = W[minute], types = W[typeWave][0];
+  const W = stage.waves, minute = Math.min(W.length-1, Math.floor(runT*STAGE_CLOCK/60)), typeWave = Math.min(W.length-1, Math.floor(runT/WAVE_MIN));
+  const crowd = waveShape(runT)*heatCrowd()*FEED_CROWD, minCount = Math.round(W[minute][1]*crowd), interval = W[minute][2]/crowd;
+  let types = W[typeWave][0].filter(k=>debuted.has(catFor(stage, k))); if(!types.length) types = W[0][0];   // new kinds wait for their debut
   let alive = 0;
   for(const c of cats) if(!c.dying && !c.prop && c.ai!=='swarm') alive++;
   let budget = 6;
@@ -4085,6 +4095,9 @@ function inView(c, pad=0){ const v = getViewBounds(pad); return c.x>v.left && c.
    control: catnip dazes, bobbers and splashes knock them back, milk soaks and slows, anchors stun. A weapon's
    upgrades still matter: its power sets how long / how hard the effect is.                                   */
 const FEEDS = {fishtoss:true, salmonrun:true, chumbucket:true, frenzy:true};
+const CC_FEED_BONUS = 1.6;     // fish hit a dazed / stunned / soaked cat this much harder
+const FISH_POWER = 2;          // fish weapons now do all the feeding (they were tuned as two of six weapons that all fed), so they hit this much harder
+const FEED_CROWD = 0.65;       // the wave tables were tuned when every weapon fed cats; with only the fish weapons feeding, the crowd is this much smaller
 const CC_LABEL = {catnip:'longer daze', bobber:'harder knockback', milksplash:'harder push', anchor:'longer stun'};
 function weaponFeeds(w){ return !!(w && FEEDS[w.key]); }
 function ccCat(c, w, power, ang, knock){
@@ -4116,7 +4129,8 @@ function damageCat(c, dmg, ang, w, knock=1){
   if(c.dying) return;
   if(c.prop){ breakProp(c); return; }
   if(w && !weaponFeeds(w)){ ccCat(c, w, dmg, ang, knock); return; }    // not fish: no feeding, just crowd control
-  if(c.dazeT > 0) dmg *= 1.5;                                   // blissed out on catnip: easy pickings
+  if(w) dmg *= FISH_POWER;
+  if(c.dazeT > 0 || c.stunT > 0 || c.soakT > 0) dmg *= CC_FEED_BONUS;   // dazed, stunned or soaked: easy pickings, so the crowd-control weapons speed up feeding
   const dealt = Math.min(dmg, c.hp);
   c.hp -= dmg;
   if(w) w.dmgDealt += dealt;
@@ -4135,7 +4149,7 @@ function catXpMul(def){
     for(const e of stage.events || []){ const key = e[2] && catFor(stage, e[1]==='boss' ? e[2] : e[2]); const m = Math.floor(e[0]/WAVE_MIN); if(key && !(key in xpRank)) xpRank[key] = m; }
   }
   const m = xpRank[def.key] ?? 0;
-  return Math.min(3.5, 1 + 0.25*m);
+  return Math.min(3.5, 1 + 0.25*m)*(stage.xpMul||1);
 }
 function killCat(c, ang){
   c.hp = 0; c.dying = true; c.dyingT = 0.32;
@@ -4156,11 +4170,12 @@ function killCat(c, ang){
     if(c.isBoss){ bossFedRun++; addShake(12, 0.5); addHitstop(0.12); flash('255,220,120',0.3); }
     else { addShake(6, 0.25); addHitstop(0.05); }
   } else {
-    orbs.push({x:c.x, y:c.y, groundY:c.y, value:def.xp*catXpMul(def)*(treatT > 0 ? 2 : 1), vx:rand(-55,55), vy:rand(-200,-150), bounces:0, settled:false, ph:Math.random()*6});
+    orbs.push({x:c.x, y:c.y, groundY:c.y, value:def.xp*catXpMul(def)*(treatT > 0 ? 2 : 1)*(c.debut ? 1.5 : 1), vx:rand(-55,55), vy:rand(-200,-150), bounces:0, settled:false, ph:Math.random()*6});
     if(DEBUG) window._xpDropped = (window._xpDropped || 0) + orbs[orbs.length - 1].value;
-    // ordinary cats drop power-ups and coins now and then (more in the tougher areas); treasure chests only come
-    // from big cats: bosses and elites always (above), big-bodied ones (r ≥ 28) once in a while
-    const dr = Math.random(), L = player.stats.luck*(stage.lootMul||1), big = def.r >= 28;
+    if(typeof feedWin !== "undefined") feedWin++;
+    // ordinary cats drop power-ups and coins now and then (more in the tougher areas, fewer per feed in a feeding frenzy);
+    // treasure chests only come from big cats: bosses and elites always (above), big-bodied ones (r ≥ 28) once in a while
+    const dr = Math.random(), L = player.stats.luck*(stage.lootMul||1)*dropScale(), big = def.r >= 28;
     if(big && dr < 0.05*L) pickups.push({x:c.x, y:c.y, kind:'chest', bob:0, pop:0.55, tier:rollTier(1)});
     else if(dr < 0.04*L && powerupReady()) pickups.push({x:c.x, y:c.y, kind:takePowerup(), bob:Math.random()*6, pop:0.55});
     else if(dr < 0.1*L) dropCoin(c.x, c.y, 1);
@@ -4183,7 +4198,7 @@ function hurtPlayer(dmg, fromX, fromY){
   if(player.rollT > 0 || player.landT > 0.16){ perfectDodge(); return; }
   if(player.invuln > 0 || runOver) return;
   dmg = Math.max(1, dmg - player.stats.armor);
-  player.hp -= dmg; noHitT = 0;
+  player.hp -= dmg; noHitT = 0; heat = Math.max(-1, heat - 0.12);
   player.invuln = 0.35; player.hitBounce = 1;
   setPlayerFace(7, 0.7);
   addShake(5, 0.2); flash('255,60,60', 0.2); vibrate(25);
@@ -4679,6 +4694,7 @@ function update(dt){
   if(runT >= RUN_LENGTH){ dinnerBell(); return; }
   runEvents();
   runSpawns(dt);
+  updatePacing(dt);
   updateRoyal(dt); updateQuests(dt);
   manageProps(dt);
   updateHunt(dt);
@@ -5440,12 +5456,98 @@ function updateShots(dt){
     }
   }
 }
+/* ============== PACING: how enemies, levels and power-ups are balanced over a run ==============
+   Modelled on how survivor-likes and bullet hells pace a run (see the README's "Pacing" section):
+   1. LEVEL PACE: levels never come faster than a target time (about 12 s at the start, 25 s by 5:00,
+      40 s by 10:00), whatever the area. The next level needs at least your recent XP per second ×
+      that time. Slower players still level on the plain XP curve. Tougher areas give more XP per cat.
+   2. DEBUTS: a new kind of cat isn't mixed into the crowd straight away. It first arrives on its own,
+      as a small group worth 1.5× XP, early in a wave, just after a level-up when it can, and never
+      within 12 s of a swarm, ring, elite or boss.
+   3. WAVE SHAPE: each 45 s wave goes debut (calm) → mix → peak (the crowd is densest; swarms, rings,
+      elites and bosses land here) → relief (the crowd thins). If you haven't had a treasure box for
+      a while, a big cat turns up at the relief and drops one.
+   4. GUARANTEES: a power-up turns up in view if you haven't picked one up for 25 s, and the level-ups
+      at levels 2, 5, 10 and 15 always offer a new projectile while you have room for one.
+   5. HEAT: a small, capped, hidden dial. It creeps up while you go unhurt and drops when you're hit
+      or low on health; it moves the crowd size by up to ±20% and cat health by up to ±15%. Picking up
+      power never changes it.                                                                         */
+const PACE_LV = [[0, 12], [300, 22], [600, 30], [900, 36], [1200, 40]];       // [run time, seconds per level]
+const WAVE_SHAPE = [[0.2, 0.75], [0.55, 1], [0.85, 1.3], [1, 0.6]];  // [end of phase (fraction of a wave), crowd ×]
+const PROJ_LEVELS = [2, 5, 10, 15];
+let xpRate = 0, xpWin = 0, heat = 0, debuted = new Set(), lastLvlT = -99, lastDebutT = -99, lastChestT = 0, lastPowerT = 0, reliefWave = -1;
+let paceLog = [];                                   // what the pacing did this run (for ?debug)
+// Loot from ordinary cats follows how fast you feed them, up to a ceiling: early on every feed can drop something,
+// but at 100 feeds a second a flat chance would rain treasure and finish your build by minute 6.
+const DROP_FEEDS_PER_SEC = 2.5;                     // above this feed rate, each feed's drop chance shrinks to match
+let feedRate = 0, feedWin = 0;
+function dropScale(){ return clamp(DROP_FEEDS_PER_SEC/Math.max(feedRate, 0.01), 0.03, 1); }
+function resetPacing(){ paceLog = []; xpRate = 0; xpWin = 0; heat = 0; debuted = new Set(); lastLvlT = -99; lastDebutT = -99; lastChestT = 0; lastPowerT = 0; reliefWave = -1; feedRate = 0; feedWin = 0; }
+function paceTarget(t){
+  for(let i=1;i<PACE_LV.length;i++){ const [t0, a] = PACE_LV[i-1], [t1, b] = PACE_LV[i]; if(t <= t1) return a + (b - a)*(t - t0)/(t1 - t0); }
+  return PACE_LV[PACE_LV.length-1][1];
+}
+function nextXpNeed(){ const base = xpNeeded(player.level); return Math.round(clamp(xpRate*paceTarget(runT), base, base*12)); }   // never more than 12× the plain curve, so a burst of XP can't stall you
+function waveShape(t){ const f = (t % WAVE_MIN)/WAVE_MIN; for(const [end, k] of WAVE_SHAPE) if(f < end) return k; return 1; }
+function heatCrowd(){ return 1 + 0.2*heat; }
+function heatHp(){ return 1 + 0.15*heat; }
+function eventNear(t, win){ return (stage.events || []).some(e=>e[0] > t - win && e[0] < t + win); }
+// the per-frame part: XP rate, heat, debuts, the relief cat and the power-up guarantee
+function updatePacing(dt){
+  if(dt > 0){ xpRate += (xpWin/dt - xpRate)*Math.min(1, dt/10); xpWin = 0; feedRate += (feedWin/dt - feedRate)*Math.min(1, dt/8); feedWin = 0; }     // XP and feeds per second, smoothed over ~10 s
+  if(noHitT > 8) heat += 0.012*dt;
+  if(player.hp < player.maxHp*0.4) heat -= 0.04*dt;
+  heat = clamp(heat, -1, 1);
+  if(player.xp >= player.xpToNext) gainXp(0);          // a level that was waiting for its turn
+  const W = stage.waves, typeWave = Math.min(W.length-1, Math.floor(runT/WAVE_MIN)), phase = runT % WAVE_MIN;
+  if(runT < 1) for(const k of W[0][0]) debuted.add(catFor(stage, k));
+  // 2. debuts: one new kind at a time, early in its wave
+  const pending = W[typeWave][0].map(k=>catFor(stage, k)).filter(k=>!debuted.has(k) && ENEMIES[k]);
+  if(pending.length && runT - lastDebutT > 10 && !eventNear(runT, 12)){
+    const overdue = phase > 16 || pending.length > 1 && phase > 8;
+    if(overdue || (phase < 16 && (runT - lastLvlT < 6 || phase > 7))) debutCat(pending[0]);
+  }
+  // 3. the relief: a big cat with a treasure box if it's been a while since the last one
+  const wave = Math.floor(runT/WAVE_MIN);
+  if(phase >= WAVE_MIN*0.85 && reliefWave !== wave){
+    reliefWave = wave;
+    if(runT - lastChestT > 75 && !cats.some(c=>!c.dying && (c.elite || c.isBoss))){
+      const pool = [...debuted].filter(k=>ENEMIES[k] && ENEMIES[k].ai !== 'swarm' && ENEMIES[k].ai !== 'boss');
+      if(pool.length){ const k = pool[Math.floor(Math.random()*pool.length)]; spawnEnemy(k, {elite:true}); showBanner('A big '+CAT_NAMES[k]+' with treasure!', 1500); lastChestT = runT; paceLog.push(Math.round(runT)+" relief "+k); }
+    }
+  }
+  // 4. a power-up in view if you've gone 25 s without one
+  if(runT - lastPowerT > 25){
+    const v = getViewBounds(-40), seen = pickups.some(p=>p.kind !== 'coin' && p.kind !== 'xspot' && p.kind !== 'chest' && !ITEMS[p.kind] && p.x > v.left && p.x < v.right && p.y > v.top && p.y < v.bottom);
+    if(!seen){
+      const a = Math.random()*Math.PI*2, r = rand(170, 260);
+      let x = player.x + Math.cos(a)*r, y = player.y + Math.sin(a)*r*0.7;
+      if(band) y = clamp(y, band.top+30, band.bottom-30);
+      pickups.push({x, y, kind:takePowerup(), bob:Math.random()*6, pop:0.55});
+    }
+    lastPowerT = runT - (seen ? 10 : 0);              // look again in 15 s if one is already waiting in view
+  }
+}
+// a new kind of cat arrives on its own: a small group, worth more
+function debutCat(key){
+  debuted.add(key); lastDebutT = runT; paceLog.push(Math.round(runT)+" debut "+key);
+  const n = ENEMIES[key].ai === 'swarm' ? 6 : 3 + Math.floor(Math.random()*3), a = Math.random()*Math.PI*2, R = Math.max(W, H)*0.55 + 40;
+  for(let i=0;i<n;i++){
+    const aa = a + (i - n/2)*0.12;
+    let x = player.x + Math.cos(aa)*R, y = player.y + Math.sin(aa)*R;
+    if(band) y = clamp(y, band.top+26, band.bottom-26);
+    const c = spawnEnemy(key, {pos:{x, y}}); c.debut = true;
+  }
+  showBanner('🆕 Here come the '+CAT_NAMES[key]+'s!', 1600);
+}
 function gainXp(v){
-  player.xp += v*player.stats.growth;
-  while(player.xp >= player.xpToNext){
+  const gx = v*player.stats.growth; player.xp += gx; xpWin += gx;
+  // a level never comes sooner than half the target time after the last one: extra XP waits in the full bar (up to two levels' worth)
+  player.xp = Math.min(player.xp, player.xpToNext*2);
+  while(player.xp >= player.xpToNext && runT - lastLvlT >= paceTarget(runT)*0.5){
     player.xp -= player.xpToNext;
     player.level++;
-    player.xpToNext = xpNeeded(player.level);
+    player.xpToNext = nextXpNeed(); lastLvlT = runT;
     levelQueue++;
     setPlayerFace(5, 1.2);
   }
@@ -5497,7 +5599,7 @@ function updatePickups(dt){
     if(p.kind==='coin'){ runGold += p.value*greed; continue; }
     if(p.kind==='xspot'){ digTreasure(p); continue; }
     collectPowerupFx(p);
-    if(!ITEMS[p.kind] && p.kind !== 'chest') missionEvent('powerup');
+    if(!ITEMS[p.kind] && p.kind !== 'chest'){ missionEvent('powerup'); lastPowerT = runT; }
     if(ITEMS[p.kind]){ gainItem(p.kind); continue; }
     if(p.kind==='frenzy'){ startFrenzy(); continue; }
     if(p.kind==='bait'){
@@ -5516,7 +5618,7 @@ function updatePickups(dt){
       flash('255,120,90', 0.45); addShake(10, 0.45); addHitstop(0.08); showBanner('📯 FOGHORN! Everybody scatter!', 1500);
       setPlayerFace(1, 1.4);
     }
-    else if(p.kind==='chest'){ chestQueue++; chestTiers.push(p.tier||1); }
+    else if(p.kind==='chest'){ chestQueue++; chestTiers.push(p.tier||1); lastChestT = runT; }
   }
   if(player.pfxT > 0) player.pfxT -= dt;
   if(lureT > 0) lureT -= dt;
@@ -8539,7 +8641,7 @@ function buildChoices(){
   if(ws.length < MAX_WEAPONS) for(const k of BASE_WEAPONS) if(!ws.some(w=>evolvedFrom(w.key)===k)) opts.push({type:'weapon', key:k, isNew:true});
   if(pc < MAX_PASSIVES) for(const k in PASSIVES) if(!(k in player.passives)) opts.push({type:'passive', key:k, isNew:true});
   if(!opts.length) return [{type:'heal'}, {type:'gold'}];
-  const n = 3 + (Math.random() < 1 - 1/player.stats.luck ? 1 : 0);
+  const n = 3;                                   // three cards, picked with 1 / 2 / 3
   const picks = shuffle(opts).slice(0, n);
   // levelling weapons is the heart of a build: always offer an upgrade for a weapon you own,
   // and prefer one that unlocks a trick when there is one
@@ -8548,6 +8650,13 @@ function buildChoices(){
   if(ups.length && !picks.some(o=>o.type==='weapon' && !o.isNew)){
     const pool = trickUps.length ? trickUps : ups;
     picks[picks.length-1] = pool[Math.floor(Math.random()*pool.length)];
+  }
+  // levels 2, 5, 10 and 15 always offer a new projectile while you have room for one
+  if(PROJ_LEVELS.includes(player.level) && !picks.some(o=>o.type==='weapon' && o.isNew)){
+    let news = opts.filter(o=>o.type==='weapon' && o.isNew);
+    const fishNew = news.filter(o=>FEEDS[o.key]);                     // with only one weapon that feeds, the offer is a fish weapon
+    if(fishNew.length && player.weapons.filter(w=>weaponFeeds(w)).length < 2) news = fishNew;
+    if(news.length){ const slot = picks.findIndex(o=>o.type!=='weapon'); picks[slot >= 0 ? slot : 0] = news[Math.floor(Math.random()*news.length)]; }
   }
   return picks;
 }
@@ -8713,11 +8822,11 @@ function setIconText(id, k, emoji, val){
 }
 function updateHud(){
   $('hpfill').style.width = Math.max(0, player.hp/player.maxHp*100)+'%';
-  $('xpfill').style.width = Math.max(0, player.xp/player.xpToNext*100)+'%';
+  $('xpfill').style.width = clamp(player.xp/player.xpToNext*100, 0, 100)+'%';
   const lv = $('lvl-label');
   if(lv.textContent !== String(player.level)){ const pop = lv.textContent !== ''; lv.textContent = player.level; if(pop){ const b = lv.parentNode; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } }
   $('hp-text').textContent = Math.ceil(Math.max(0, player.hp))+'/'+player.maxHp;
-  $('xp-num').textContent = Math.floor(player.xp)+'/'+player.xpToNext;
+  $('xp-num').textContent = Math.min(Math.floor(player.xp), player.xpToNext)+'/'+player.xpToNext;
   $('timer').textContent = fmtTime(runT);
   const tl = $('treat-label'); tl.hidden = !(treatT > 0); if(treatT > 0) tl.textContent = '🍤 '+Math.ceil(treatT)+'s';
   // how many cat types are still out there to discover
@@ -8772,12 +8881,14 @@ function startRun(opts){
   player = newPlayer(); lureT = 0;
   player.revives = save.shop.revival||0;
   player.weapons.push(makeWeapon(character.weapon));
+  if(!FEEDS[character.weapon]) player.weapons.push(makeWeapon('fishtoss'));   // only fish feed cats, so everyone starts with something to feed them
   recomputeStats();
   player.hp = player.maxHp;
   cats = []; fish = []; orbs = []; pickups = []; zones = []; drops = []; shots = []; particles = []; fireflies = []; pending = [];
   hazards = []; yarns = []; cucumbers = []; nips = []; boxes = []; thrown = []; treatT = 0; placing = null; obstacles = [];
   decoState.clear();
   runT = 0; fedCount = 0; runGold = 0; spawnTimer = 0.5; eventIdx = 0; propTimer = 0; bossCountRun = 0;
+  resetPacing();
   runOver = false; levelQueue = 0; chestQueue = 0; bossFedRun = 0; chestTiers = []; huntT = 10; nextPowerupAt = 8; nextLureAt = 45; spottedNew = new Set(); lastProjShown = 0; lastDiscShown = -1; $('lvl-label').textContent = '';
   shakeT = shakeMag = hitstop = flashT = 0;
   speechTimer = rand(9,14);
@@ -12961,7 +13072,31 @@ if(DEBUG) window.CS = {
   home:()=>{ if(state==='harbor') exitHarbor(); enterHome(); },
   run:()=>startRun(),
   runAt:k=>{ const o = save.stage; save.stage = k; if(!save.unlocked.includes(k)) save.unlocked.push(k); startRun(); save.stage = o; return stage.key; },
-  sim:(k, secs, auto)=>{ CS.runAt(k); const seen = new WeakSet(), got = {}; let kills = 0; for(let s = 0; s < secs*6; s++){ player.hp = player.maxHp; for(let i=0;i<10;i++){ update(1/60); for(const p of pickups) if(!seen.has(p)){ seen.add(p); got[p.kind] = (got[p.kind]||0) + 1; } } if(!auto && s % 12 === 0){ const before = fedCount; for(const c of cats) if(!c.prop && !c.dying && !c.isBoss && Math.hypot(c.x-player.x, c.y-player.y) < 500) damageCat(c, 1e6, 0, null); kills += fedCount - before; } } return {k, fed:fedCount, props:got, lvl:player.level, t:Math.round(runT)}; },
+  sim:(k, secs, auto)=>{ CS.runAt(k); const seen = new WeakSet(), got = {}, lv = {}; let kills = 0, hits = 0; for(let s = 0; s < secs*6; s++){ player.hp = player.maxHp; for(let i=0;i<10;i++){ if(lvlOpen){ const cs = document.querySelectorAll("#upgrades .lcard"); cs[Math.floor(Math.random()*cs.length)].click(); lv[player.level] = Math.round(runT); } if(state !== "playing") state = "playing"; { let best = null, bd = 520*520; for(const o of orbs){ const d = (o.x-player.x)**2 + (o.y-player.y)**2; if(d < bd){ bd = d; best = o; } } for(const p of pickups){ if(p.kind === "xspot") continue; const d = (p.x-player.x)**2 + (p.y-player.y)**2; if(d < bd){ bd = d; best = p; } } if(best){ const d = Math.sqrt(bd) || 1, st = Math.min(d, player.speed/60); player.x += (best.x-player.x)/d*st; player.y += (best.y-player.y)/d*st; } } update(1/60); for(const p of pickups) if(!seen.has(p)){ seen.add(p); got[p.kind] = (got[p.kind]||0) + 1; } } if(!auto && s % 12 === 0){ const before = fedCount; for(const c of cats) if(!c.prop && !c.dying && !c.isBoss && Math.hypot(c.x-player.x, c.y-player.y) < 500) damageCat(c, 1e6, 0, null); kills += fedCount - before; } } return {k, fed:fedCount, props:got, lvl:player.level, t:Math.round(runT), lv, heat:+heat.toFixed(2), log:paceLog.slice()}; },
+  // testing: a bot that plays a real run (it can be hurt and die) and logs pacing every 30 s
+  play:(k, secs, pick, shop)=>{ const oldShop = save.shop; if(shop) save.shop = shop; CS.runAt(k); const B = [], lv = {}; let bonusAt = {}, b = null, lp = lastPowerT, lc = lastChestT, fed0 = 0, died = 0, picks = {};
+    const nb = t=>({t, lv:0, need:0, alive:0, peak:0, fed:0, dmg:0, minHp:100, pow:0, chest:0, lvls:0});
+    b = nb(0);
+    for(let f = 0; f < secs*60 && !runOver; f++){
+      if(lvlOpen){ const cs = [...document.querySelectorAll("#upgrades .lcard")], order = pick === 'random' ? [] : pick === 'new' ? ['cat-new', 'cat-trick', 'cat-up', 'cat-stat', 'cat-bonus'] : ['cat-trick', 'cat-up', 'cat-new', 'cat-stat', 'cat-bonus'];
+        let c = null; for(const o of order){ c = cs.find(x=>x.classList.contains(o)); if(c) break; } c = c || cs[Math.floor(Math.random()*cs.length)];
+        const cl = [...c.classList].find(x=>x.startsWith("cat-")); if(cl === "cat-bonus") bonusAt[player.level] = 1; picks[cl] = (picks[cl]||0) + 1; c.click(); lv[player.level] = Math.round(runT); b.lvls++; }
+      if(state !== "playing") state = "playing";
+      let vx = 0, vy = 0;
+      for(const c of cats){ if(c.prop || c.dying) continue; const dx = player.x-c.x, dy = player.y-c.y, d = Math.hypot(dx, dy) || 1, R = c.isBoss ? 320 : 190; if(d < R){ const w = (R-d)/R; vx += dx/d*w*2.2; vy += dy/d*w*2.2; } }
+      for(const s of shots){ const dx = player.x-s.x, dy = player.y-s.y, d = Math.hypot(dx, dy) || 1; if(d < 140){ const w = (140-d)/140; vx += dx/d*w*1.5; vy += dy/d*w*1.5; } }
+      for(const h of hazards){ if(h.noDmg) continue; const dx = player.x-h.x, dy = player.y-h.y, d = Math.hypot(dx, dy) || 1, R = (h.r||40) + 50; if(d < R){ vx += dx/d*1.5; vy += dy/d*1.5; } }
+      let best = null, bd = 600*600; for(const o of orbs){ const d = (o.x-player.x)**2 + (o.y-player.y)**2; if(d < bd){ bd = d; best = o; } }
+      for(const p of pickups){ if(p.kind === "xspot") continue; const d = ((p.x-player.x)**2 + (p.y-player.y)**2)*0.5; if(d < bd){ bd = d; best = p; } }
+      if(best){ const d = Math.hypot(best.x-player.x, best.y-player.y) || 1; vx += (best.x-player.x)/d*0.9; vy += (best.y-player.y)/d*0.9; }
+      const m = Math.hypot(vx, vy); if(m > 0.05){ const st = player.speed/60; player.x += vx/m*st; player.y += vy/m*st; }
+      const hp0 = player.hp; update(1/60); if(player.hp < hp0) b.dmg += hp0 - player.hp;
+      if(lastPowerT !== lp){ lp = lastPowerT; b.pow++; } if(lastChestT !== lc){ lc = lastChestT; b.chest++; }
+      const alive = cats.filter(c=>!c.prop && !c.dying).length; b.alive += alive; b.peak = Math.max(b.peak, alive); b.minHp = Math.min(b.minHp, Math.round(player.hp/player.maxHp*100));
+      if(f % 1800 === 1799){ b.alive = Math.round(b.alive/1800); b.lv = player.level; b.need = player.xpToNext; b.fed = fedCount - fed0; fed0 = fedCount; B.push(b); b = nb(Math.round(runT)); }
+    }
+    if(runOver) died = Math.round(runT); save.shop = oldShop;
+    return {k, died, build:player.weapons.map(w=>w.key+":"+w.level).join(" ")+" | "+Object.entries(player.passives).map(([a,b])=>a+":"+b).join(" "), firstBonus:Object.keys(lv).find(l=>lv[l] && bonusAt[l]), lvl:player.level, fed:fedCount, weapons:player.weapons ? player.weapons.length : '?', picks, heat:+heat.toFixed(2), rows:B.map(r=>[r.t, r.lv, r.lvls, r.need, r.alive, r.peak, r.fed, Math.round(r.dmg), r.minHp, r.pow, r.chest].join(' ')), debuts:paceLog.slice()}; },
   // levelling pace: an active player (every gem vacuumed up, level-ups auto-picked) sampled each minute
   levelCurve:(k, mins)=>{ CS.runAt(k || 'meadow'); window._xpDropped = 0; const rows = [];
     for(let m = 1; m <= (mins || 15); m++){
@@ -12972,6 +13107,7 @@ if(DEBUG) window.CS = {
       rows.push([m, player.level, Math.round(window._xpDropped), fedCount]);
     } return rows; },
   propsAt:()=>cats.filter(c=>c.prop).map(c=>[c.prop, Math.round(c.x-player.x), Math.round(c.y-player.y), inView(c)]),
+  events:()=>stage.events.map(e=>e[0]+' '+e[1]+' '+(e[2]||'')),
   probe:()=>{ const kinds = {}; for(const p of pickups) kinds[p.kind] = (kinds[p.kind]||0) + 1; return {stage:stage.key, state, t:Math.round(runT), props:cats.filter(c=>c.prop && !c.dying).length, cats:cats.filter(c=>!c.prop).length, kinds, chestQueue, levelQueue, lvlOpen, chestT:+chestT.toFixed(1), lvl:player.level}; },
   fish:()=>{ if(state==='harbor'){ openFishing(); } },
   onlyFish:(ft, n)=>{ const sp = fishSp(); for(const k in sp) delete sp[k]; save.fishBag = [0,0,0,0,0]; addFish(ft, n || 200); },   // testing: a bucket of one species (not saved until something persists)
