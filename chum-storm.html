@@ -3980,7 +3980,8 @@ function spawnEnemy(key, opts={}){
 function runEvents(){
   const evs = stage.events;
   while(eventIdx < evs.length && runT >= evs[eventIdx][0]){
-    const [, type, rawKey, n] = evs[eventIdx++];
+    const [, type, rawKey, n0] = evs[eventIdx++];
+    const n = Math.max(4, Math.round((n0||0)*FEED_CROWD));     // swarms and rings shrink with the crowd
     const key = rawKey ? catFor(stage, rawKey) : rawKey;
     const reach = Math.max(W,H)*0.6 + 80;
     if(type==='swarm'){
@@ -4026,7 +4027,7 @@ for(const s of STAGES){
 function runSpawns(dt){
   // the crowd (how many, how often) follows the old minute-by-minute pace; only the cat TYPES move ahead every WAVE_MIN seconds
   const W = stage.waves, minute = Math.min(W.length-1, Math.floor(runT*STAGE_CLOCK/60)), typeWave = Math.min(W.length-1, Math.floor(runT/WAVE_MIN));
-  const crowd = waveShape(runT)*heatCrowd(), minCount = Math.round(W[minute][1]*crowd), interval = W[minute][2]/crowd;
+  const crowd = waveShape(runT)*heatCrowd()*FEED_CROWD, minCount = Math.round(W[minute][1]*crowd), interval = W[minute][2]/crowd;
   let types = W[typeWave][0].filter(k=>debuted.has(catFor(stage, k))); if(!types.length) types = W[0][0];   // new kinds wait for their debut
   let alive = 0;
   for(const c of cats) if(!c.dying && !c.prop && c.ai!=='swarm') alive++;
@@ -4085,6 +4086,9 @@ function inView(c, pad=0){ const v = getViewBounds(pad); return c.x>v.left && c.
    control: catnip dazes, bobbers and splashes knock them back, milk soaks and slows, anchors stun. A weapon's
    upgrades still matter: its power sets how long / how hard the effect is.                                   */
 const FEEDS = {fishtoss:true, salmonrun:true, chumbucket:true, frenzy:true};
+const CC_FEED_BONUS = 1.6;     // fish hit a dazed / stunned / soaked cat this much harder
+const FISH_POWER = 2;          // fish weapons now do all the feeding (they were tuned as two of six weapons that all fed), so they hit this much harder
+const FEED_CROWD = 0.65;       // the wave tables were tuned when every weapon fed cats; with only the fish weapons feeding, the crowd is this much smaller
 const CC_LABEL = {catnip:'longer daze', bobber:'harder knockback', milksplash:'harder push', anchor:'longer stun'};
 function weaponFeeds(w){ return !!(w && FEEDS[w.key]); }
 function ccCat(c, w, power, ang, knock){
@@ -4116,7 +4120,8 @@ function damageCat(c, dmg, ang, w, knock=1){
   if(c.dying) return;
   if(c.prop){ breakProp(c); return; }
   if(w && !weaponFeeds(w)){ ccCat(c, w, dmg, ang, knock); return; }    // not fish: no feeding, just crowd control
-  if(c.dazeT > 0) dmg *= 1.5;                                   // blissed out on catnip: easy pickings
+  if(w) dmg *= FISH_POWER;
+  if(c.dazeT > 0 || c.stunT > 0 || c.soakT > 0) dmg *= CC_FEED_BONUS;   // dazed, stunned or soaked: easy pickings, so the crowd-control weapons speed up feeding
   const dealt = Math.min(dmg, c.hp);
   c.hp -= dmg;
   if(w) w.dmgDealt += dealt;
@@ -8610,7 +8615,9 @@ function buildChoices(){
   }
   // levels 2, 5, 10 and 15 always offer a new projectile while you have room for one
   if(PROJ_LEVELS.includes(player.level) && !picks.some(o=>o.type==='weapon' && o.isNew)){
-    const news = opts.filter(o=>o.type==='weapon' && o.isNew);
+    let news = opts.filter(o=>o.type==='weapon' && o.isNew);
+    const fishNew = news.filter(o=>FEEDS[o.key]);                     // with only one weapon that feeds, the offer is a fish weapon
+    if(fishNew.length && player.weapons.filter(w=>weaponFeeds(w)).length < 2) news = fishNew;
     if(news.length){ const slot = picks.findIndex(o=>o.type!=='weapon'); picks[slot >= 0 ? slot : 0] = news[Math.floor(Math.random()*news.length)]; }
   }
   return picks;
@@ -8836,6 +8843,7 @@ function startRun(opts){
   player = newPlayer(); lureT = 0;
   player.revives = save.shop.revival||0;
   player.weapons.push(makeWeapon(character.weapon));
+  if(!FEEDS[character.weapon]) player.weapons.push(makeWeapon('fishtoss'));   // only fish feed cats, so everyone starts with something to feed them
   recomputeStats();
   player.hp = player.maxHp;
   cats = []; fish = []; orbs = []; pickups = []; zones = []; drops = []; shots = []; particles = []; fireflies = []; pending = [];

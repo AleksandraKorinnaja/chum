@@ -262,6 +262,12 @@ How a run is balanced, modelled on survivor-likes (Vampire Survivors, Brotato, H
 4. **Guarantees.** A power-up turns up in view if you haven't picked one up for 25 s. The level-ups at levels 2, 5, 10 and 15 always offer a new projectile while you have room for one.
 5. **Heat.** A small hidden dial from −1 to +1. It creeps up while you go 8 s or more unhurt, drops when you're hit or below 40% health, and moves the crowd size by up to ±20% and cat health by up to ±15%. Picking up power never changes it.
 6. **Drops follow your feed rate.** Up to 2.5 feeds a second, every ordinary cat has its usual chance to drop a power-up (and a big-bodied cat a treasure box). Above that, the chance shrinks to match (`dropScale`), so a late-run feeding frenzy brings about one power-up every 5–10 s instead of a constant shower. Elites, bosses and treasure spots still always drop theirs.
+7. **Only fish feed.** Fish Toss and Chum Bucket (and their evolutions) are the only weapons that feed cats; Catnip, Bobber, Milk and Anchor daze, push, soak and stun instead. The wave tables were written when all six fed, so the balance makes up for it:
+   - fish weapons hit **2×** as hard (`FISH_POWER`), and **1.6×** harder again on a cat that's dazed, stunned or soaked (`CC_FEED_BONUS`), so the crowd-control weapons speed up feeding;
+   - the crowd, swarms and rings are **0.65×** the size (`FEED_CROWD`);
+   - a character whose starting weapon doesn't feed (Nan Nip, Bobber Bea, Skipper Splash and Anchor Annie) also starts with Fish Toss, and while you own only one fish weapon, the guaranteed new-projectile level-ups offer a fish one.
+
+   Measured with `CS.play` over 20:00 runs: in Cat Town the crowd stays at 20–70 cats (it used to hit the 250 cap by 6:00); without shop upgrades the bot survives about half its runs, and with mid or heavy upgrades Willow Park and Sunny Beach go the full 20:00 at level 40–50.
 
 With `?debug`, `CS.sim(area, seconds, true)` plays a run hands-off (an invincible bot walks to XP and pickups and picks cards at random) and reports when each level came, what dropped and what the pacing did. `CS.play(area, seconds, pick, shop)` is closer to real play: the bot dodges cats and shots, can be hurt and die, picks tricks and upgrades first (or `"random"`), can borrow a set of shop upgrades, and logs every 30 s: level, cats on screen, feeds, damage taken, lowest HP, power-ups and boxes. `CS.events()` lists the area's timed events.
 
