@@ -1,6 +1,6 @@
 # Chum Storm
 
-A survivors-style horde game: sea cats keep showing up demanding dinner, and you auto-toss fish (and much more) to keep the horde fed. Last 15:00 and the **Dinner Bell** rings.
+A survivors-style horde game: sea cats keep showing up demanding dinner, and you auto-toss fish (and much more) to keep the horde fed. Last 20:00 and the **Dinner Bell** rings.
 
 ## Run the game
 Serve the folder over HTTP (opening the file directly can block the art from loading):
@@ -254,12 +254,14 @@ Each card also shows:
 
 How a run is balanced, modelled on survivor-likes (Vampire Survivors, Brotato, HoloCure) and bullet hells (Touhou's rank). The code is the `PACING` block in `index.html` (`updatePacing`, `nextXpNeed`, `debutCat`).
 
-1. **Level pace.** Levels never come faster than a target time: about every 12 s at the start, 22 s by 5:00, 32 s by 10:00 and 38 s by 15:00 (`PACE_LV`). The next level needs at least your recent XP per second × that time (at most 12× the plain curve), and a level can't arrive sooner than half the target after the previous one; extra XP waits in the full bar. Slower players still level on the plain XP curve. Tougher areas give more XP per cat (×1.25 in Willow Park, ×1.5 on Sunny Beach), so every area levels at about the same pace.
+**Run length.** A run lasts 20:00 (`RUN_LENGTH`). The wave tables, events and the cats' health and damage growth were written for 15:00, so they run on a stage clock (`STAGE_CLOCK` = 15/20): every wave, swarm, boss and difficulty step arrives 4/3 as late, so the whole climb keeps its shape and peaks at the new finish.
+
+1. **Level pace.** Levels never come faster than a target time: about every 12 s at the start, 22 s by 5:00, 30 s by 10:00, 36 s by 15:00 and 40 s by 20:00 (`PACE_LV`). The next level needs at least your recent XP per second × that time (at most 12× the plain curve), and a level can't arrive sooner than half the target after the previous one; extra XP waits in the full bar. Slower players still level on the plain XP curve. Tougher areas give more XP per cat (×1.25 in Willow Park, ×1.5 on Sunny Beach), so every area levels at about the same pace.
 2. **Debuts.** A new kind of cat isn't mixed into the crowd straight away. It first arrives on its own as a small group (3–5, or 6 for schools), worth 1.5× XP, with a *🆕 Here come the …!* banner. Debuts happen early in a wave, just after a level-up when possible, never within 12 s of a swarm, ring, elite or boss, and at most one every 10 s.
-3. **Wave shape.** Each 45 s wave has four beats (`WAVE_SHAPE`): debut (crowd ×0.75), mix (×1), peak (×1.3) and relief (×0.6). Swarms, rings, elites and bosses land on the peak, 27 s into their wave (a second one in the same wave 6 s later). If you haven't had a treasure box for 75 s, a big cat with treasure turns up at the relief.
+3. **Wave shape.** Each 60 s wave has four beats (`WAVE_SHAPE`): debut (crowd ×0.75), mix (×1), peak (×1.3) and relief (×0.6). Swarms, rings, elites and bosses land on the peak, 36 s into their wave (a second one in the same wave 6 s later). If you haven't had a treasure box for 75 s, a big cat with treasure turns up at the relief.
 4. **Guarantees.** A power-up turns up in view if you haven't picked one up for 25 s. The level-ups at levels 2, 5, 10 and 15 always offer a new projectile while you have room for one.
 5. **Heat.** A small hidden dial from −1 to +1. It creeps up while you go 8 s or more unhurt, drops when you're hit or below 40% health, and moves the crowd size by up to ±20% and cat health by up to ±15%. Picking up power never changes it.
-6. **Drops follow your feed rate.** Up to 2.5 feeds a second, every ordinary cat has its usual chance to drop a treasure box or power-up. Above that, the chance shrinks to match (`dropScale`), so a late-run feeding frenzy brings about one power-up every 5–10 s and a few boxes a minute instead of dozens. Treasure boxes upgrade your build too, so without this a full build was done by 5–9 minutes and the remaining level-ups only offered heal or gold. Elites, bosses and treasure spots still always drop theirs.
+6. **Drops follow your feed rate.** Up to 2.5 feeds a second, every ordinary cat has its usual chance to drop a power-up (and a big-bodied cat a treasure box). Above that, the chance shrinks to match (`dropScale`), so a late-run feeding frenzy brings about one power-up every 5–10 s instead of a constant shower. Elites, bosses and treasure spots still always drop theirs.
 
 With `?debug`, `CS.sim(area, seconds, true)` plays a run hands-off (an invincible bot walks to XP and pickups and picks cards at random) and reports when each level came, what dropped and what the pacing did. `CS.play(area, seconds, pick, shop)` is closer to real play: the bot dodges cats and shots, can be hurt and die, picks tricks and upgrades first (or `"random"`), can borrow a set of shop upgrades, and logs every 30 s: level, cats on screen, feeds, damage taken, lowest HP, power-ups and boxes. `CS.events()` lists the area's timed events.
 
