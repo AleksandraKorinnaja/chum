@@ -1967,7 +1967,8 @@
 </div>
 <div id="rotate-overlay"><div class="spin">🔄</div><div>Rotate your device to portrait<br>to keep feeding the horde</div></div>
 
-<script>document.write('<script src="assets/env/blockouts/blockouts.js?t=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="assets/env/blockouts/blockouts.js?t=' + Date.now() + '"><\/script>');
+document.write('<script src="assets/env/maps/maps.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 (function(){
 "use strict";
@@ -1981,6 +1982,14 @@ const BLK = {S:40, img:{}};
   const M = window.BLOCKOUT_SPRITES; if(!M) return;
   const v = window.BLOCKOUT_VERSION ? '?v=' + window.BLOCKOUT_VERSION : '';      // a rebuild changes this, so browsers fetch the new art
   for(const k in M){ const im = new Image(); im.onload = ()=>{ BLK.img[k] = im; }; im.src = 'assets/env/blockouts/' + M[k].file + v; }
+})();
+/* The combat maps' ground: seamless tiles modelled and rendered top-down in Blender (assets/env/maps, from
+   art/blockouts/italian_town/build_maps.py), with the upright block-outs' placements baked alongside. */
+const MAPIMG = {};
+(function loadMaps(){
+  const M = window.MAP_DATA; if(!M) return;
+  const v = window.MAP_VERSION ? '?v=' + window.MAP_VERSION : '';
+  for(const k in M){ const im = new Image(); im.onload = ()=>{ MAPIMG[k] = im; }; im.src = 'assets/env/maps/' + M[k].img + v; }
 })();
 function blkReady(k){ return !!(k && BLK.img[k]); }
 // draw a front-view sprite with its ground anchor at (x, y), `scale` units per metre (BLK.S in the runs)
@@ -4153,7 +4162,7 @@ function killCat(c, ang){
     // from big cats: bosses and elites always (above), big-bodied ones (r ≥ 28) once in a while
     const dr = Math.random(), L = player.stats.luck*(stage.lootMul||1), big = def.r >= 28;
     if(big && dr < 0.05*L) pickups.push({x:c.x, y:c.y, kind:'chest', bob:0, pop:0.55, tier:rollTier(1)});
-    else if(dr < 0.07*L) pickups.push({x:c.x, y:c.y, kind:randomPowerupKind(), bob:Math.random()*6, pop:0.55});
+    else if(dr < 0.04*L && powerupReady()) pickups.push({x:c.x, y:c.y, kind:takePowerup(), bob:Math.random()*6, pop:0.55});
     else if(dr < 0.1*L) dropCoin(c.x, c.y, 1);
     spawnLoveBurst(c.x, c.y);
   }
@@ -4163,11 +4172,11 @@ function killCat(c, ang){
 function breakProp(c){
   c.dying = true; c.dyingT = 0.25;
   spawnPoof(c.x, c.y, '#a0703c'); spawnPoof(c.x, c.y, '#d9b27a');
-  // Props are the main source of power-ups: most drop something worth chasing.
+  // Props are the main source of power-ups, but they share the power-up pacing (else a coin or a one-time item).
   const r = Math.random();
-  if(r < 0.3) dropCoin(c.x, c.y, 1);
-  else if(r < 0.42) pickups.push({x:c.x, y:c.y, kind:randomItem(), bob:Math.random()*6, pop:0.55});
-  else pickups.push({x:c.x, y:c.y, kind:randomPowerupKind(), bob:Math.random()*6, pop:0.55});
+  if(r < 0.55 && powerupReady()) pickups.push({x:c.x, y:c.y, kind:takePowerup(), bob:Math.random()*6, pop:0.55});
+  else if(r < 0.7){ const k = randomItem(); pickups.push({x:c.x, y:c.y, kind:k, bob:Math.random()*6, pop:0.55}); if(DEBUG) (window._pu = window._pu || []).push([Math.round(runT), "item:" + k]); }
+  else dropCoin(c.x, c.y, 1);
 }
 function dropCoin(x, y, value){ pickups.push({x, y, kind:'coin', value, bob:Math.random()*6}); }
 function hurtPlayer(dmg, fromX, fromY){
@@ -5534,13 +5543,25 @@ const ARTIFACTS = {
   figurehead:{ic:'🧜', name:'Mermaid Figurehead', desc:'+20% damage', apply:s=>s.might+=0.2},
 };
 let chestTiers = [], huntT = 20, spottedNew = new Set();
+/* Power-up pacing: drops from cats and props are spaced out by a run clock, so they come as a treat
+   every ~10-20 s instead of a stream; magnets get their own long cooldown. */
+let nextPowerupAt = 0, nextLureAt = 0;
+function powerupReady(){ return runT >= nextPowerupAt; }
+function takePowerup(){
+  const m = runT/60;
+  nextPowerupAt = runT + rand(10, 15) + Math.min(6, m*0.4);          // a touch further apart as the run goes on
+  const k = randomPowerupKind();
+  if(k === 'lure') nextLureAt = runT + rand(90, 120);
+  if(DEBUG) (window._pu = window._pu || []).push([Math.round(runT), k]);
+  return k;
+}
 function rollTier(boost){ const r = Math.random(), L = player.stats.luck*boost; return r < 0.05*L ? 5 : r < 0.22*L ? 3 : 1; }
 // Power-up odds shift over a run: magnets are a little more likely early on (to hoover up XP) but stay
 // uncommon; projectile pickups only start showing up from minute 4 and stay rare.
 function randomPowerupKind(){
   const m = runT/60, L = player.stats.luck;
   const w = {
-    lure:    m < 5 ? 12 : 6,
+    lure:    runT < nextLureAt ? 0 : m < 5 ? 5 : 3,
     sardine: 22,
     bag:     m < 5 ? 14 : 20,
     frenzy:  m < 3 ? 0 : 9,
@@ -5868,6 +5889,7 @@ function updateGrassSway(dt){
   }
 }
 function drawDeco(t){
+  if(bakedMap()) return;                               // the modelled ground has its own flowers, stones and reeds
   const v = getViewBounds(50);
   const cx0 = Math.floor(v.left/DECO_CELL), cx1 = Math.ceil(v.right/DECO_CELL);
   const cy0 = Math.floor(v.top/DECO_CELL), cy1 = Math.ceil(v.bottom/DECO_CELL);
@@ -7967,7 +7989,13 @@ function townZone(x, y){
 /* ---- Willow Park's and Sunny Beach's ground: ponds and the lagoon (in the harbor's water style, with foam),
    dirt paths, flower beds, beach towels and the boardwalk. Drawn flat, under everything. ---- */
 function drawMapGround(t){
-  const L = mapLayout(); if(!L || !L.ground) return;
+  const L = mapLayout(); if(!L) return;
+  if(L.baked){                                   // the Blender ground: one image per tile, pixel = game unit
+    const T = L.tile; ctx.imageSmoothingEnabled = true;
+    for(const [ox, oy] of mapTiles(T, 40)) ctx.drawImage(L.img, ox - T/2, oy - T/2, T + 1, T + 1);
+    return;
+  }
+  if(!L.ground) return;
   const v = getViewBounds(L.tile*0.6), TAU = Math.PI*2, u = (t % 6)/6;
   for(const [ox, oy] of mapTiles(L.tile, 300)){
     ctx.save(); ctx.translate(ox, oy);
@@ -8019,6 +8047,7 @@ function drawMapGround(t){
 /* ---- the ground: streets, the piazza, grass, the pond, paths ---- */
 function drawTownGround(t){
   if(!townOn()) return;
+  if(bakedMap()) return;                               // the Blender-modelled town is drawn by drawMapGround
   if(!TOWN_PROPS){ drawSquareGround(t); return; }      // the low-poly square (TOWN_PROPS brings back the old blockout)
   const C = TOWN_COL;
   for(const [ox, oy] of townTiles(400)){
@@ -8157,7 +8186,16 @@ const BEACH = (()=>{
   return {tile:3200, ground, things};
 })();
 // the layout for the area you're in
-function mapLayout(){ if(!stage) return null; return stage.roster==='town' ? (TOWN_PROPS ? null : SQUARE) : stage.roster==='park' ? PARK : stage.roster==='sea' ? BEACH : null; }
+const MAP_KEY = {town:'town', park:'park', sea:'beach'};
+const BAKED = {};
+// the Blender-modelled map for this area, once its ground tile has loaded (else the hand-drawn layout below)
+function bakedMap(){
+  if(!stage || (stage.roster==='town' && TOWN_PROPS)) return null;
+  const k = MAP_KEY[stage.roster], D = window.MAP_DATA && window.MAP_DATA[k];
+  if(!D || !MAPIMG[k]) return null;
+  return BAKED[k] || (BAKED[k] = {tile:D.tile, things:D.things, img:MAPIMG[k], baked:true});
+}
+function mapLayout(){ if(!stage) return null; const B = bakedMap(); if(B) return B; return stage.roster==='town' ? (TOWN_PROPS ? null : SQUARE) : stage.roster==='park' ? PARK : stage.roster==='sea' ? BEACH : null; }
 function mapTiles(T, pad){
   const v = getViewBounds(pad), out = [];
   for(let i = Math.floor((v.left + T/2)/T); i <= Math.floor((v.right + T/2)/T); i++)
@@ -8740,7 +8778,7 @@ function startRun(opts){
   hazards = []; yarns = []; cucumbers = []; nips = []; boxes = []; thrown = []; treatT = 0; placing = null; obstacles = [];
   decoState.clear();
   runT = 0; fedCount = 0; runGold = 0; spawnTimer = 0.5; eventIdx = 0; propTimer = 0; bossCountRun = 0;
-  runOver = false; levelQueue = 0; chestQueue = 0; bossFedRun = 0; chestTiers = []; huntT = 10; spottedNew = new Set(); lastProjShown = 0; lastDiscShown = -1; $('lvl-label').textContent = '';
+  runOver = false; levelQueue = 0; chestQueue = 0; bossFedRun = 0; chestTiers = []; huntT = 10; nextPowerupAt = 8; nextLureAt = 45; spottedNew = new Set(); lastProjShown = 0; lastDiscShown = -1; $('lvl-label').textContent = '';
   shakeT = shakeMag = hitstop = flashT = 0;
   speechTimer = rand(9,14);
   updateLighting();
