@@ -1988,7 +1988,22 @@ function blkFront(k, x, y, scale){
   if(typeof isoOn === 'function' && isoOn() && BLK.img[k + '_iso']) k += '_iso';     // on the harbor island: the corner-camera version (its shadow falls the same way)
   const M = window.BLOCKOUT_SPRITES[k], im = BLK.img[k], kx = (scale || BLK.S)/M.ppm, ky = kx/M.cos;
   ctx.imageSmoothingEnabled = true;
+  const sk = windSkew(k, x, y);
+  if(sk){ ctx.save(); ctx.translate(x, y); ctx.transform(1, 0, sk, 1, 0, 0); ctx.translate(-x, -y); }
   ctx.drawImage(im, x - M.ax*kx, y - M.ay*ky, M.w*kx, M.h*ky);
+  if(sk) ctx.restore();
+}
+/* Ambient wind: plants lean and sway from their base (a shear, so the roots stay put). A breeze from the
+   west leans everything a touch to the right, and gusts roll across the world in waves so neighbours move
+   together. How much each kind bends: */
+const WIND_BEND = {tree_round:0.035, tree_poplar:0.03, pampas:0.11, bush_yellow:0.02, bush_green:0.02, bush_lime:0.02, grass_tuft:0.14};
+function windAt(x, y){
+  const t = performance.now()/1000;
+  return 0.35 + 0.6*Math.sin(t*1.3 - x*0.004 + y*0.002) + 0.25*Math.sin(t*2.9 + x*0.013 - y*0.007);
+}
+function windSkew(k, x, y){
+  const b = WIND_BEND[k.replace(/_iso$/, '')]; if(!b) return 0;
+  return -b*windAt(x, y);              // (negative: the top leans right, downwind)
 }
 // the same, sized so the model is `w` wide (for the Cat Sanctuary, which is drawn in screen pixels)
 function blkFit(k, x, y, w){ blkFront(k, x, y, w/window.BLOCKOUT_SPRITES[k].mw); }
@@ -2253,11 +2268,11 @@ const WEAPONS = {
     base:{dmg:10, cd:1.0, amount:1, pierce:1, vel:600, range:520},
     lv:[{dmg:3},{amount:1},{cd:-0.15},{pierce:1},{dmg:5},{amount:1,dmg:3},{pierce:1}] },
   catnip:     { kind:'cone',   ic:'🌿', name:'Catnip Spray', unit:'spray',
-    desc:'Sprays a wide cone of catnip in front of you.',
+    desc:'Sprays a wide cone of catnip: cats in it roll around dazed (they don’t bite). Doesn’t feed them.',
     base:{dmg:12, cd:1.5, range:110, angle:0.6},
     lv:[{dmg:4},{area:0.2},{cd:-0.2},{dmg:6},{area:0.2},{cd:-0.2},{dmg:8,area:0.2}] },
   bobber:     { kind:'orbit',  ic:'🔴', name:'Bobber Orbit', unit:'bobber',
-    desc:'Bobbers circle around you, bopping cats.',
+    desc:'Bobbers circle around you, bonking cats back out of reach. Doesn’t feed them.',
     base:{dmg:9, cd:3.5, amount:1, duration:3},
     lv:[{amount:1},{area:0.25,speed:0.3},{duration:0.5,dmg:4},{amount:1},{area:0.25,speed:0.3},{duration:0.5,dmg:4},{amount:1}] },
   chumbucket: { kind:'puddle', ic:'🪣', name:'Chum Bucket',  unit:'puddle',
@@ -2265,11 +2280,11 @@ const WEAPONS = {
     base:{dmg:5, cd:3.0, amount:1, duration:2.5},
     lv:[{area:0.2},{dmg:3,duration:0.5},{amount:1,area:0.2},{dmg:3,duration:0.5},{area:0.2},{dmg:4,duration:0.5},{amount:1}] },
   milksplash: { kind:'splash', ic:'🥛', name:'Milk Splash',  unit:'splash',
-    desc:'A sweeping splash to the side you face.',
+    desc:'A sweeping splash to the side you face: shoves cats back and soaks them (slower). Doesn’t feed them.',
     base:{dmg:14, cd:1.4, amount:1},
     lv:[{amount:1},{dmg:6},{area:0.15,dmg:4},{dmg:6},{area:0.15,dmg:4},{dmg:6},{dmg:8,cd:-0.2}] },
   anchor:     { kind:'anchor', ic:'⚓', name:'Anchor Drop',  unit:'anchor',
-    desc:'Anchors crash down on random cats nearby.',
+    desc:'Anchors crash down near cats and leave them dizzy (stunned). Doesn’t feed them.',
     base:{dmg:35, cd:3.2, amount:1},
     lv:[{dmg:8},{dmg:12},{area:0.2},{amount:1,cd:-0.3},{dmg:15},{area:0.2},{amount:1,dmg:15}] },
 
@@ -2278,19 +2293,19 @@ const WEAPONS = {
     desc:'Big salmon in a wide fan that pierce everything.',
     base:{dmg:20, cd:0.45, amount:3, pierce:99, vel:700, range:720, big:1} },
   catnipcloud:{ kind:'aura',   ic:'☁️', name:'Catnip Cloud',   evo:true,
-    desc:'A pulsing cloud of catnip all around you.',
+    desc:'A pulsing cloud of catnip all around you that keeps cats dazed.',
     base:{dmg:16, cd:0.6, range:150} },
   whirlpool:  { kind:'orbit',  ic:'🌀', name:'Whirlpool',      evo:true,
-    desc:'A never-ending ring of bobbers.',
+    desc:'A never-ending ring of bobbers that keeps cats bonked back.',
     base:{dmg:18, cd:0, amount:5, duration:9999, area:0.5, speed:0.8} },
   frenzy:     { kind:'puddle', ic:'🦈', name:'Feeding Frenzy', evo:true,
     desc:'Huge puddles that drag cats into the middle.',
     base:{dmg:12, cd:2.5, amount:4, duration:4, area:0.8, pull:1} },
   creamtide:  { kind:'splash', ic:'🍦', name:'Cream Tide',     evo:true,
-    desc:'Splashes both sides and heals you on hit.',
+    desc:'Splashes both sides, shoving and soaking cats, and heals you on hit.',
     base:{dmg:30, cd:1.0, amount:2, area:0.4, heal:1} },
   shipwreck:  { kind:'anchor', ic:'🚢', name:'Shipwreck',      evo:true,
-    desc:'Massive anchors with a second shockwave.',
+    desc:'Massive anchors with a second shockwave: everything nearby is stunned.',
     base:{dmg:90, cd:2.2, amount:4, area:0.7, shock:1} },
 };
 for(const k in WEAPONS) WEAPONS[k].key = k;
@@ -4057,10 +4072,41 @@ function forNear(x, y, r, fn){
 function inView(c, pad=0){ const v = getViewBounds(pad); return c.x>v.left && c.x<v.right && c.y>v.top && c.y<v.bottom; }
 
 /* ============== DAMAGE ============== */
+/* Only fish feed cats (and send them off satisfied, in hearts). Everything else you throw at them is crowd
+   control: catnip dazes, bobbers and splashes knock them back, milk soaks and slows, anchors stun. A weapon's
+   upgrades still matter: its power sets how long / how hard the effect is.                                   */
+const FEEDS = {fishtoss:true, salmonrun:true, chumbucket:true, frenzy:true};
+const CC_LABEL = {catnip:'longer daze', bobber:'harder knockback', milksplash:'harder push', anchor:'longer stun'};
+function weaponFeeds(w){ return !!(w && FEEDS[w.key]); }
+function ccCat(c, w, power, ang, knock){
+  const fam = evolvedFrom(w.key), b = c.isBoss ? 0.25 : c.elite ? 0.6 : 1;
+  let kb = knock;
+  if(fam === 'catnip'){ c.stunT = Math.max(c.stunT||0, Math.min(2, 0.5 + power*0.04)*b); c.stunKind = 'daze'; }
+  else if(fam === 'bobber'){ kb *= 2.2; c.stunT = Math.max(c.stunT||0, 0.25*b); c.stunKind = 'bonk'; }
+  else if(fam === 'milksplash'){ kb *= 1.8; c.slowT = Math.max(c.slowT||0, 2.5); c.slowMul = 0.55; c.soakT = Math.max(c.soakT||0, 2.5); }
+  else if(fam === 'anchor'){ c.stunT = Math.max(c.stunT||0, Math.min(2.4, 0.7 + power*0.02)*b); c.stunKind = 'dizzy'; kb *= 1.2; }
+  const k = (c.isBoss ? 0.08 : c.elite ? 0.3 : 1)*kb;
+  c.knock.x += Math.cos(ang)*130*k; c.knock.y += Math.sin(ang)*130*k;
+  c.flash = 0.5; c.hitBounce = 1; c.contactCd = Math.max(c.contactCd||0, 0.4);
+}
+// a blast that sends cats scattering without feeding them (the Life Ring, the Foghorn)
+function scatterCats(R, stun){
+  for(const c of cats){
+    if(c.prop || c.dying || c.def.royal) continue;
+    const dx = c.x - player.x, dy = c.y - player.y, d = Math.hypot(dx, dy) || 1;
+    if(R && d > R) continue;
+    if(!R && !inView(c, 40)) continue;
+    const b = c.isBoss ? 0.1 : c.elite ? 0.4 : 1;
+    c.knock.x += dx/d*800*b; c.knock.y += dy/d*800*b;
+    c.scareT = Math.max(c.scareT||0, 2.2*b); c.scX = player.x; c.scY = player.y;
+    if(stun) c.stunT = Math.max(c.stunT||0, stun*b);
+  }
+}
 function damageCat(c, dmg, ang, w, knock=1){
   if(c.def && c.def.royal && !c.fed){ if(Math.random() < 0.02) spawnBigText(c.x, c.y - 40, 'Only caviar!', '#9fd0ff'); return; }   // Sebastian ignores your weapons
   if(c.dying) return;
   if(c.prop){ breakProp(c); return; }
+  if(w && !weaponFeeds(w)){ ccCat(c, w, dmg, ang, knock); return; }    // not fish: no feeding, just crowd control
   if(c.dazeT > 0) dmg *= 1.5;                                   // blissed out on catnip: easy pickings
   const dealt = Math.min(dmg, c.hp);
   c.hp -= dmg;
@@ -4103,8 +4149,10 @@ function killCat(c, ang){
   } else {
     orbs.push({x:c.x, y:c.y, groundY:c.y, value:def.xp*catXpMul(def)*(treatT > 0 ? 2 : 1), vx:rand(-55,55), vy:rand(-200,-150), bounces:0, settled:false, ph:Math.random()*6});
     if(DEBUG) window._xpDropped = (window._xpDropped || 0) + orbs[orbs.length - 1].value;
-    const dr = Math.random(), L = player.stats.luck*(stage.lootMul||1);   // ordinary cats drop things too (more often in the tougher areas)
-    if(dr < 0.012*L) pickups.push({x:c.x, y:c.y, kind:'chest', bob:0, pop:0.55, tier:rollTier(1)});
+    // ordinary cats drop power-ups and coins now and then (more in the tougher areas); treasure chests only come
+    // from big cats: bosses and elites always (above), big-bodied ones (r ≥ 28) once in a while
+    const dr = Math.random(), L = player.stats.luck*(stage.lootMul||1), big = def.r >= 28;
+    if(big && dr < 0.05*L) pickups.push({x:c.x, y:c.y, kind:'chest', bob:0, pop:0.55, tier:rollTier(1)});
     else if(dr < 0.07*L) pickups.push({x:c.x, y:c.y, kind:randomPowerupKind(), bob:Math.random()*6, pop:0.55});
     else if(dr < 0.1*L) dropCoin(c.x, c.y, 1);
     spawnLoveBurst(c.x, c.y);
@@ -4135,7 +4183,7 @@ function hurtPlayer(dmg, fromX, fromY){
   if(player.hp <= 0){
     if(player.revives > 0){
       player.revives--; player.hp = player.maxHp*0.5; player.invuln = 2.5;
-      for(const c of cats) if(!c.prop && !c.isBoss && !c.dying && Math.hypot(c.x-player.x,c.y-player.y) < 260) damageCat(c, 9999, Math.atan2(c.y-player.y,c.x-player.x), null);
+      scatterCats(320, 1.2);                       // the Life Ring blasts cats away (it doesn't feed them)
       for(let i=0;i<5;i++) addP({x:player.x, y:player.y, life:0.5+i*0.1, type:'ring', r:10+i*12});
       showBanner('🛟 Life Ring!', 1600); flash('255,255,255', 0.4);
     } else {
@@ -4532,6 +4580,78 @@ function drawRoyalArrow(t){
   ctx.font = '900 11px sans-serif'; ctx.lineWidth = 3.5; ctx.strokeStyle = '#1c1420'; ctx.strokeText(label, 0, R+11); ctx.fillStyle = eating ? '#ffd23c' : '#fff'; ctx.fillText(label, 0, R+11);
   ctx.restore();
 }
+/* ---- NPC fetch quests in a run: a lost cat or item for each open request set in this area ---- */
+let questTargets = [];
+function questRunStart(){
+  questTargets = [];
+  for(const b of activeBounties()){
+    if(b.done || (b.type !== 'lostcat' && b.type !== 'lostitem') || b.stage !== stage.key) continue;
+    const a = Math.random()*Math.PI*2, d = rand(1100, 1600);
+    let x = player.x + Math.cos(a)*d, y = player.y + Math.sin(a)*d;
+    if(band) y = clamp(y, band.top + 60, band.bottom - 60);
+    questTargets.push({b, kind:b.type === 'lostcat' ? 'cat' : 'item', x, y, tx:x, ty:y, t:rand(1, 3), face:1, seed:Math.random()*6});
+  }
+  if(questTargets.length) pending.push({t:2.2, fn:()=>{
+    const q = questTargets[0], b = q.b;
+    showBanner(q.kind === 'cat' ? `📮 ${b.giver ? b.giver + '’s' : 'A'} cat ${b.pet} is out here somewhere. Follow the arrow!` : `📮 ${b.giver ? b.giver + '’s' : 'Someone’s'} ${LOST_ITEMS[b.item].name} is out here somewhere. Follow the arrow!`, 2600);
+  }});
+}
+function updateQuests(dt){
+  for(let i = questTargets.length - 1; i >= 0; i--){
+    const q = questTargets[i];
+    if(q.kind === 'cat'){                                  // a lost cat ambles about, a bit nervous
+      q.t -= dt;
+      if(q.t <= 0){ q.t = rand(1.5, 3.5); const a = Math.random()*Math.PI*2; q.tx = q.x + Math.cos(a)*120; q.ty = q.y + Math.sin(a)*70; }
+      const dx = q.tx - q.x, dy = q.ty - q.y, d = Math.hypot(dx, dy);
+      if(d > 4){ q.x += dx/d*40*dt; q.y += dy/d*40*dt; if(Math.abs(dx) > 2) q.face = dx > 0 ? 1 : -1; }
+    }
+    if(Math.hypot(q.x - player.x, q.y - player.y) < 52){       // found it!
+      questTargets.splice(i, 1);
+      bountyEvent('fetch', q.b.id);
+      const label = q.kind === 'cat' ? `Found ${q.b.pet}! 💕` : `Found the ${LOST_ITEMS[q.b.item].name}!`;
+      spawnBigText(q.x, q.y - 60, label, '#ffd23c');
+      for(let k=0;k<12;k++){ const a = Math.random()*Math.PI*2, sp = rand(80, 200); addP({x:q.x, y:q.y - 20, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp - 60, life:rand(0.6, 1), type:q.kind === 'cat' ? 'heart2' : 'pstar', sz:16, col:'#ffd23c'}); }
+      addP({x:q.x, y:q.y, life:0.6, max:0.6, type:'pring', r:20, sp:420, col:'#ffd23c', lw:6});
+      vibrate([20, 40, 20]);
+    }
+  }
+}
+// the lost cat / item on the ground, with a glowing ring so it stands out from the horde
+function questItems(items){
+  for(const q of questTargets) items.push([q.y, q.x, q.y, ()=>{
+    const t = runT, pulse = 0.6 + 0.4*Math.sin(t*5 + q.seed);
+    vfxRing(q.x, q.y + 4, 34, 0.42, '255,210,60', pulse, 4);
+    if(q.kind === 'cat'){
+      const def = ENEMIES[q.b.cat], s = (def.r/20)*1.05;
+      ctx.save(); ctx.translate(q.x, q.y - Math.abs(Math.sin(t*5 + q.seed))*4); ctx.scale(s*q.face, s); ctx.translate(0, -22); drawCatShape(ctx, def); ctx.restore();
+      ctx.font = '900 13px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#1c1420';
+      ctx.strokeText(q.b.pet, q.x, q.y + 20); ctx.fillStyle = '#ffd23c'; ctx.fillText(q.b.pet, q.x, q.y + 20);
+      ctx.font = '18px sans-serif'; ctx.fillText('❔', q.x, q.y - def.r*2.4 - Math.abs(Math.sin(t*4))*6);
+    } else {
+      const it = LOST_ITEMS[q.b.item], bob = Math.sin(t*3 + q.seed)*4;
+      vfxGlow(q.x, q.y - 22 + bob, 34, '255,220,120', 0.7);
+      ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.ic, q.x, q.y - 22 + bob);
+    }
+  }]);
+}
+// an arrow at the screen edge pointing to each lost cat / item that's out of sight, with its distance
+function drawQuestArrows(t){
+  for(const q of questTargets){
+    const sx = q.x - camera.x + W/2, sy = q.y - camera.y + H/2, mx = 34, top = 124, bot = 50;
+    if(sx > mx && sx < W - mx && sy > top && sy < H - bot) continue;
+    const col = '#ffb020', ps = playerScreenPos(), a = Math.atan2(sy - ps.y, sx - ps.x);
+    const ex = clamp(sx, mx, W - mx), ey = clamp(sy, top, H - bot), R = 21, bob = Math.sin(t*6)*5;
+    ctx.save(); ctx.translate(ex + Math.cos(a)*bob, ey + Math.sin(a)*bob);
+    ctx.save(); ctx.globalAlpha = 0.35 + 0.25*Math.sin(t*8); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, R + 8, 0, Math.PI*2); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.rotate(a); ctx.fillStyle = col; ctx.strokeStyle = '#1c1420'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(R + 13, 0); ctx.lineTo(R - 1, -10); ctx.lineTo(R - 1, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(q.kind === 'cat' ? '🐱' : LOST_ITEMS[q.b.item].ic, 0, 1);
+    const label = Math.round(Math.hypot(q.x - player.x, q.y - player.y)/10) + 'm';
+    ctx.font = '900 11px sans-serif'; ctx.lineWidth = 3.5; ctx.strokeStyle = '#1c1420'; ctx.strokeText(label, 0, R + 11); ctx.fillStyle = '#fff'; ctx.fillText(label, 0, R + 11);
+    ctx.restore();
+  }
+}
 // a little gold crown, drawn over the Princess in the harbor
 function drawCrown(x, y, s){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -4550,7 +4670,7 @@ function update(dt){
   if(runT >= RUN_LENGTH){ dinnerBell(); return; }
   runEvents();
   runSpawns(dt);
-  updateRoyal(dt);
+  updateRoyal(dt); updateQuests(dt);
   manageProps(dt);
   updateHunt(dt);
   movePlayer(dt);
@@ -4819,7 +4939,9 @@ function updateCats(dt){
     // one-time items override whatever the cat was planning
     // a cat mid-leap or hidden in shadow finishes its move before items can steer it
     const busy = c.mode==='leap' || c.mode==='crouch' || c.hidden;
-    const over = (busy || c.def.royal) ? null : itemSteer(c, dx, dy, d, spd, dt);
+    let over = (busy || c.def.royal) ? null : itemSteer(c, dx, dy, d, spd, dt);
+    // stunned (dazed by catnip, bonked, dizzy from an anchor): it wobbles on the spot and can't bite
+    if(c.stunT > 0 && !c.def.royal){ c.stunT -= dt; const a = runT*9 + c.seed; over = [Math.cos(a)*14, Math.sin(a)*8]; }
     if(c.def.royal) royalBrain(c, dx, dy, d, dt, v=>{ vx = v[0]; vy = v[1]; });
     else if(over){ vx = over[0]; vy = over[1]; }
     else catBrain(c, dx, dy, d, spd, dt, v=>{ vx = v[0]; vy = v[1]; });
@@ -4842,7 +4964,7 @@ function updateCats(dt){
     // scared cats and cats busy with a yarn ball don't bite
     // the Looooong Stray Cat bites along its whole body
     const touching = c.def.key==='stray' ? (Math.abs(dx) < 100*c.r/20 && Math.abs(dy) < 12*c.r/20 + player.r) : d < c.r+player.r-8;
-    if(touching && c.contactCd <= 0 && !(c.scareT > 0) && !c.lured && !(c.z > 10) && !c.hidden){
+    if(touching && c.contactCd <= 0 && !(c.scareT > 0) && !c.lured && !(c.stunT > 0) && !(c.z > 10) && !c.hidden){
       c.contactCd = 0.5;
       hurtPlayer(c.dmg, c.x, c.y);
       if(runOver) return;
@@ -5381,8 +5503,8 @@ function updatePickups(dt){
     else if(p.kind==='sardine'){ player.hp = Math.min(player.maxHp, player.hp+30); spawnBigText(player.x, player.y-50, '+30 ❤', '#5ad76e'); showBanner('🥫 Sardine Snack!', 1000); }
     else if(p.kind==='lure'){ for(const o of orbs) o.homing = true; for(const q of pickups) if(q.kind==='coin') q.homing = true; showBanner('🧲 Magnet Lure!', 1200); }
     else if(p.kind==='foghorn'){
-      for(const c of cats) if(!c.prop && !c.isBoss && !c.elite && !c.dying && inView(c, 40)) damageCat(c, 99999, Math.atan2(c.y-player.y, c.x-player.x), null);
-      flash('255,120,90', 0.45); addShake(10, 0.45); addHitstop(0.08); showBanner('📯 FOGHORN! Dinner for all!', 1500);
+      scatterCats(0, 1.6);                         // every cat on screen jumps, freezes, then scatters (no feeding)
+      flash('255,120,90', 0.45); addShake(10, 0.45); addHitstop(0.08); showBanner('📯 FOGHORN! Everybody scatter!', 1500);
       setPlayerFace(1, 1.4);
     }
     else if(p.kind==='chest'){ chestQueue++; chestTiers.push(p.tier||1); }
@@ -6132,10 +6254,13 @@ function drawCat(c){
     ctx.restore();
   }
   // what an item is doing to this cat: ! = scared, yarn = distracted, heart = treats
-  if(!c.dying && (c.scareT > 0 || c.lured || c.soakT > 0 || (treatT > 0 && !c.isBoss))){
+  if(!c.dying && (c.scareT > 0 || c.lured || c.soakT > 0 || c.stunT > 0 || (treatT > 0 && !c.isBoss))){
     const y = c.y - c.r*1.5 - 10;
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if(c.soakT > 0 && !c.lured && !(c.scareT > 0)){ ctx.font = '13px sans-serif'; ctx.fillText('💧', c.x + Math.sin(runT*5 + c.seed)*3, y - Math.abs(Math.sin(runT*6 + c.seed))*3); }   // soaked by the squirt bottle
+    if(c.stunT > 0){                                                 // stunned: stars spin round its head
+      for(let i=0;i<3;i++){ const a = runT*7 + i*Math.PI*2/3; vfxSparkle(c.x + Math.cos(a)*c.r*0.7, y + 6 + Math.sin(a)*5, 3.2, c.stunKind==='daze' ? '170,255,120' : '255,230,90', a, 1); }
+    }
+    else if(c.soakT > 0 && !c.lured && !(c.scareT > 0)){ ctx.font = '13px sans-serif'; ctx.fillText('💧', c.x + Math.sin(runT*5 + c.seed)*3, y - Math.abs(Math.sin(runT*6 + c.seed))*3); }   // soaked by the squirt bottle
     else if(c.scareT > 0){
       ctx.font = '900 20px sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#1c1420'; ctx.fillStyle = '#9be66e';
       const yy = y - Math.abs(Math.sin(runT*14 + c.seed))*5;
@@ -7023,8 +7148,8 @@ function drawThrown(){
    Levelling a weapon to Lv 4 and Lv 7 teaches it a new trick. Evolved weapons keep both. */
 const WEAPON_TRICKS = {
   fishtoss:  {4:['Ricochet', 'Fish bounce on to a second cat'], 7:['Golden Catch', 'Every 4th throw adds a big golden fish: 3× damage, pierces everything']},
-  catnip:    {4:['Catnip Patch', 'Each spray leaves a patch that slows and stings'], 7:['Both Ways', 'Also sprays behind you']},
-  bobber:    {4:['Splashdown', 'Bobber hits splash the cats around them'], 7:['Endless Line', 'Bobbers never stop circling']},
+  catnip:    {4:['Catnip Patch', 'Each spray leaves a patch that keeps cats dazed'], 7:['Both Ways', 'Also sprays behind you']},
+  bobber:    {4:['Splashdown', 'Bobber hits bonk the cats around them too'], 7:['Endless Line', 'Bobbers never stop circling']},
   chumbucket:{4:['Sticky Chum', 'Cats in puddles crawl and take +50% damage'], 7:['Chum Burst', 'Puddles burst as they dry up: 3× damage in a wider ring']},
   milksplash:{4:['Big Wave', 'Splashes shove cats far back'], 7:['Four Ways', 'Also splashes up and down']},
   anchor:    {4:['Aftershock', 'A shockwave ring follows every anchor'], 7:['Dragnet', 'Anchors aim for the biggest crowd and drag cats in']},
@@ -7556,6 +7681,7 @@ function render(){
   ctx.translate(Math.round(W/2-camera.x), Math.round(H/2-camera.y));
   PT('Background', ()=>drawBackground(runT));
   PT('TownGround', ()=>drawTownGround(runT));
+  PT('MapGround', ()=>drawMapGround(runT));
   PT('Deco', ()=>drawDeco(runT));
   PT('Piazza', ()=>drawPiazza());
   PT('Zones', ()=>drawZones(runT));
@@ -7589,7 +7715,7 @@ function render(){
   ctx.restore();
   if(tilted){ PT('tilt', ()=>applyTilt()); PT('upright', ()=>drawUpright()); PT('lighting', ()=>drawLighting()); }
   drawPowerupArrows(runT);
-  drawRoyalArrow(runT);
+  drawRoyalArrow(runT); drawQuestArrows(runT);
 }
 
 /* ============== 3D CAMERA: a tilted, gently curved diorama ==============
@@ -7762,6 +7888,7 @@ function drawUpright(){
     }]);
   }
   townItems(items, runT);
+  questItems(items);
   items.sort((a, b)=>a[0] - b[0]);
   for(const [, x, y, fn] of items){ billboard(x, y, ox, oy); ctx.save(); fn(); ctx.restore(); }
   ctx.setTransform(1,0,0,1,0,0);
@@ -7836,6 +7963,58 @@ function townZone(x, y){
   if(lx > 340 && lx < 1580 && ly > 620 && ly < 1540) return 'park';
   if(lx < -340 && lx > -1580 && ly > 620 && ly < 1540) return 'garden';
   return '';
+}
+/* ---- Willow Park's and Sunny Beach's ground: ponds and the lagoon (in the harbor's water style, with foam),
+   dirt paths, flower beds, beach towels and the boardwalk. Drawn flat, under everything. ---- */
+function drawMapGround(t){
+  const L = mapLayout(); if(!L || !L.ground) return;
+  const v = getViewBounds(L.tile*0.6), TAU = Math.PI*2, u = (t % 6)/6;
+  for(const [ox, oy] of mapTiles(L.tile, 300)){
+    ctx.save(); ctx.translate(ox, oy);
+    for(const g of L.ground){
+      if(g.t === 'path'){
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); g.pts.forEach(([x, y], i)=>i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+        ctx.strokeStyle = '#c4aa80'; ctx.lineWidth = g.w + 12; ctx.stroke();
+        ctx.strokeStyle = '#dcc59b'; ctx.lineWidth = g.w; ctx.stroke();
+        ctx.fillStyle = 'rgba(160,130,90,0.35)';
+        for(let i = 0; i < g.pts.length - 1; i++){ const [x0, y0] = g.pts[i], [x1, y1] = g.pts[i + 1];
+          for(let k = 0; k < 6; k++){ const f = (k + 0.5)/6, h = sqHash(i*7 + k, g.w); ctx.beginPath(); ctx.arc(x0 + (x1 - x0)*f + (h - 0.5)*g.w*0.6, y0 + (y1 - y0)*f + (sqHash(k, i) - 0.5)*g.w*0.6, 5 + h*5, 0, TAU); ctx.fill(); } }
+      } else if(g.t === 'pond'){
+        const e = (dx, rx, ry, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(g.x, g.y + dx, rx, ry, 0, 0, TAU); ctx.fill(); };
+        e(6, g.rx + 30, g.ry + 22, g.pool ? '#a9a094' : '#c8b48a');                       // the bank
+        e(0, g.rx + 18, g.ry + 12, 'rgba(150,234,246,0.9)');                              // shallows
+        e(0, g.rx, g.ry, '#2cb0e2');
+        e(0, g.rx*0.62, g.ry*0.6, '#1f8fd2');                                             // deep middle
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 6;                     // foam at the edge, breathing
+        ctx.beginPath(); ctx.ellipse(g.x, g.y, g.rx + 6 + 4*Math.sin(u*TAU), g.ry + 4 + 3*Math.sin(u*TAU), 0, 0, TAU); ctx.stroke();
+        ctx.setLineDash([22, 16]); ctx.lineDashOffset = -u*38; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath(); ctx.ellipse(g.x, g.y, g.rx - 18, g.ry - 12, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#ffffff';                                                         // drifting flecks
+        for(let i = 0; i < Math.round(g.rx/40); i++){ const uu = (u + sqHash(i, g.x))%1, a = sqHash(g.y, i)*TAU, r = 0.15 + 0.7*sqHash(i*3, g.rx);
+          ctx.globalAlpha = Math.sin(Math.PI*uu)*0.85; ctx.beginPath(); ctx.ellipse(g.x + Math.cos(a)*g.rx*r + uu*20, g.y + Math.sin(a)*g.ry*r, 6, 2.5, 0, 0, TAU); ctx.fill(); }
+        ctx.globalAlpha = 1;
+        if(g.pool) for(let i = 0; i < 7; i++){ const a = i/7*TAU + 0.4; ctx.fillStyle = i%2 ? '#9c9086' : '#b9ada0'; ctx.beginPath(); ctx.ellipse(g.x + Math.cos(a)*(g.rx + 26), g.y + Math.sin(a)*(g.ry + 20), 18, 12, 0, 0, TAU); ctx.fill(); }
+      } else if(g.t === 'bed'){
+        ctx.fillStyle = '#7a5a3e'; ctx.beginPath(); ctx.ellipse(g.x, g.y, g.rx, g.ry, 0, 0, TAU); ctx.fill();
+        const cols = ['#ff7ab0', '#ffd23c', '#ffffff', '#b58cff', '#ff8a5c'];
+        for(let i = 0; i < Math.round(g.rx/9); i++){ const a = sqHash(i, g.x)*TAU, r = Math.sqrt(sqHash(g.y, i))*0.85;
+          const fx = g.x + Math.cos(a)*g.rx*r, fy = g.y + Math.sin(a)*g.ry*r;
+          ctx.fillStyle = '#5e9a3a'; ctx.beginPath(); ctx.arc(fx, fy + 3, 5, 0, TAU); ctx.fill();
+          ctx.fillStyle = cols[i % cols.length]; ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, TAU); ctx.fill(); }
+      } else if(g.t === 'towel'){
+        ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(-0.25);
+        for(let k = 0; k < 6; k++){ ctx.fillStyle = g.c[k % 2]; ctx.fillRect(-90 + k*30, -45, 30, 90); }
+        ctx.restore();
+      } else if(g.t === 'boardwalk'){
+        ctx.fillStyle = '#9c6c42'; ctx.fillRect(g.x0 - 8, g.y0, g.x1 - g.x0 + 16, g.y1 - g.y0);
+        ctx.fillStyle = '#c69463'; ctx.fillRect(g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0);
+        ctx.strokeStyle = 'rgba(110,70,40,0.4)'; ctx.lineWidth = 3;
+        ctx.beginPath(); for(let y = g.y0; y < g.y1; y += 30){ ctx.moveTo(g.x0, y); ctx.lineTo(g.x1, y); } ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
 }
 /* ---- the ground: streets, the piazza, grass, the pond, paths ---- */
 function drawTownGround(t){
@@ -7926,8 +8105,65 @@ const SQUARE = (()=>{
   [[180, 470], [205, 452], [228, 478], [-360, 180], [-338, 200], [1000, -500], [-1080, 1080], [-1060, 1098]].forEach(([x, y], i)=>things.push({t:'mush', x, y, s:0.8 + (i%3)*0.18}));
   [[-640, 0], [640, 0], [-640, 560], [640, 560], [-760, -280], [760, -280], [-760, 870], [760, 870]].forEach(([x, y])=>things.push({t:'lamp', x, y}));
   [[-260, 590], [260, 590], [-1070, -270], [1070, -270]].forEach(([x, y])=>things.push({t:'bench', x, y}));
-  return {lawns, things};
+  // a street of shop and house fronts along the north side (block-outs; you and the cats walk through, they fade)
+  [['townhouse_yellow_front', -1300, 184, 420], ['trattoria_front', -930, 320, 320], ['townhouse_small_front', -560, 168, 300],
+   ['chapel_front', -220, 220, 470], ['fish_shop_front', 140, 200, 270], ['townhouse_white_front', 480, 192, 450],
+   ['gelateria_front', 820, 200, 260], ['townhouse_yellow_front', 1180, 184, 420]].forEach(([k, x, w, h])=>things.push({t:'blk', k, x, y:-1000, w, h}));
+  // trees and poplars on the side streets
+  [[-1560, -620, 'tree_poplar', 1], [1560, -620, 'tree_poplar', 1], [-1500, 320, 'tree_round', 1.1], [1500, 320, 'tree_round', 1.05],
+   [-1460, 1460, 'tree_round', 1.2], [1460, 1460, 'tree_poplar', 0.9]].forEach(([x, y, k, s])=>things.push({t:'blk', k, x, y, s, w:150*s, h:240*s}));
+  return {tile:TOWN_TILE, lawns, things};
 })();
+/* Willow Park: a duck pond ringed with pampas, a smaller pond, winding dirt paths with lamps, tree groves,
+   poplars, flower beds, hedges, benches and a fairy ring of mushrooms. (Repeats every PARK.tile.) */
+const PARK = (()=>{
+  const ground = [
+    {t:'path', w:92, pts:[[-1500,-200],[-700,-320],[0,-150],[520,120],[1000,300],[1500,240]]},
+    {t:'path', w:80, pts:[[-300,1500],[-220,820],[0,200],[220,-520],[100,-1500]]},
+    {t:'pond', x:760, y:-560, rx:430, ry:250},
+    {t:'pond', x:-950, y:720, rx:270, ry:160},
+    {t:'bed', x:-520, y:-930, rx:150, ry:70}, {t:'bed', x:1120, y:900, rx:170, ry:80}, {t:'bed', x:-1150, y:-250, rx:120, ry:60},
+  ];
+  const things = [];
+  const blk = (k, x, y, s, w, h) => things.push({t:'blk', k, x, y, s:s || 1, w:(w || 120)*(s || 1), h:(h || 160)*(s || 1)});
+  [[-1220,-920,1.3],[-1020,-1130,1.1],[1250,-1150,1.25],[-1320,1150,1.35],[1320,1220,1.2],[320,1260,1.15],[-220,-1260,1.1],[-640,1260,1.0]]
+    .forEach(([x, y, s])=>blk('tree_round', x, y, s, 150, 240));
+  [[1000,-1000],[480,-960],[-1420,300],[1420,-320],[60,960]].forEach(([x, y])=>blk('tree_poplar', x, y, 1, 90, 330));
+  for(let i=0;i<9;i++){ const a = i/9*Math.PI*2 + 0.3; blk('pampas', 760 + Math.cos(a)*470, -560 + Math.sin(a)*285, 0.9 + (i%3)*0.15, 70, 70); }
+  for(let i=0;i<5;i++){ const a = i/5*Math.PI*2; blk('pampas', -950 + Math.cos(a)*300, 720 + Math.sin(a)*185, 0.8, 70, 70); }
+  [[-620,-200,'#7cc35c'],[-300,-280,'#9fd36a'],[260,-10,'#f2d45a'],[760,210,'#7cc35c'],[-1260,-140,'#9fd36a'],[1180,820,'#f2d45a']]
+    .forEach(([x, y, c])=>things.push({t:'bush', x, y, s:0.9, c}));
+  for(let i=0;i<7;i++){ const a = i/7*Math.PI*2; things.push({t:'mush', x:-640 + Math.cos(a)*70, y:420 + Math.sin(a)*40, s:0.8 + (i%3)*0.15}); }
+  [[760,-240],[420,-560],[-950,480]].forEach(([x, y])=>things.push({t:'bench', x, y}));
+  [[-900,-180],[0,-40],[900,390],[-120,760]].forEach(([x, y])=>things.push({t:'lamp', x, y}));
+  return {tile:3000, ground, things};
+})();
+/* Sunny Beach: a turquoise lagoon with foamy edges, tide pools, a boardwalk, palms, umbrellas over beach towels,
+   big rocks, barrels and crates washed up. (Repeats every BEACH.tile.) */
+const BEACH = (()=>{
+  const ground = [
+    {t:'boardwalk', x0:1130, x1:1330, y0:-1600, y1:1600},
+    {t:'pond', x:-80, y:-1120, rx:900, ry:300},
+    {t:'pond', x:-1020, y:330, rx:160, ry:95, pool:true}, {t:'pond', x:880, y:560, rx:190, ry:105, pool:true},
+    {t:'towel', x:-420, y:420, c:['#E5404B','#ffffff']}, {t:'towel', x:300, y:720, c:['#2BB5A5','#ffffff']}, {t:'towel', x:-160, y:-330, c:['#F2C230','#ffffff']},
+  ];
+  const things = [];
+  [[-620,-830],[520,-790],[1480,-640],[-1320,620],[1480,980],[20,1320],[-1500,-300]].forEach(([x, y])=>things.push({t:'palm', x, y}));
+  [[-470,360,'#E5404B'],[260,660,'#2BB5A5'],[-200,-390,'#F2C230']].forEach(([x, y, c])=>things.push({t:'umbrella', x, y, c}));
+  [[-760,-930,4.5],[660,-910,3.8],[-1150,250,2.6],[1010,500,2.8],[-200,1100,2.2]].forEach(([x, y, s])=>things.push({t:'blk', k:'pebbles', x, y, s, w:60*s, h:16*s}));
+  [[1000,-260,'prop_barrel',1.4],[1060,-200,'prop_barrel',1.3],[960,-180,'prop_crate',1.3],[-1400,900,'prop_crate',1.4],[-1340,940,'prop_barrel',1.3]]
+    .forEach(([x, y, k, s])=>things.push({t:'blk', k, x, y, s, w:40*s, h:40*s}));
+  things.push({t:'bench', x:120, y:-560});
+  return {tile:3200, ground, things};
+})();
+// the layout for the area you're in
+function mapLayout(){ if(!stage) return null; return stage.roster==='town' ? (TOWN_PROPS ? null : SQUARE) : stage.roster==='park' ? PARK : stage.roster==='sea' ? BEACH : null; }
+function mapTiles(T, pad){
+  const v = getViewBounds(pad), out = [];
+  for(let i = Math.floor((v.left + T/2)/T); i <= Math.floor((v.right + T/2)/T); i++)
+    for(let j = Math.floor((v.top + T/2)/T); j <= Math.floor((v.bottom + T/2)/T); j++) out.push([i*T, j*T]);
+  return out;
+}
 // paving + lawns, drawn on the ground (under everything)
 function drawSquareGround(t){
   const v = getViewBounds(40), S = SQ.tile;
@@ -8143,12 +8379,12 @@ function townHides(x, y, w, back){
 }
 // add the town's upright things near the camera to the depth-sorted list
 function townItems(items, t){
-  if(!townOn()) return;
-  const v = getViewBounds(350);
-  const THINGS = TOWN_PROPS ? TOWN.things : SQUARE.things;
-  for(const [ox, oy] of townTiles(350)) for(const o of THINGS){
+  const L = TOWN_PROPS && townOn() ? {tile:TOWN_TILE, things:TOWN.things} : mapLayout(); if(!L) return;
+  const v = getViewBounds(500);
+  const THINGS = L.things;
+  for(const [ox, oy] of mapTiles(L.tile, 500)) for(const o of THINGS){
     const x = o.x + ox, y = o.y + oy; if(x < v.left || x > v.right || y < v.top || y > v.bottom) continue;
-    const w = o.w || (o.t==='fountain' ? 340 : o.t==='tree' ? 110*(o.s || 1) : 80), tall = o.t==='house' ? (o.h || 200) + 120 : o.t==='tree' ? 170*(o.s || 1) : o.t==='fountain' ? 200 : o.t==='bush' ? 90*(o.s || 1) : o.t==='lamp' ? 160 : 0;
+    const w = o.w || (o.t==='fountain' ? 340 : o.t==='tree' ? 110*(o.s || 1) : o.t==='palm' ? 120 : 80), tall = o.t==='house' ? (o.h || 200) + 120 : o.t==='blk' ? (o.h || 0) : o.t==='tree' ? 170*(o.s || 1) : o.t==='palm' ? 190 : o.t==='fountain' ? 200 : o.t==='bush' ? 90*(o.s || 1) : o.t==='lamp' ? 160 : 0;
     const fade = tall && townHides(x, y, w, tall);
     items.push([y, x, y, ()=>{
       if(fade) ctx.globalAlpha = 0.35;
@@ -8163,6 +8399,9 @@ function townItems(items, t){
       else if(o.t==='bench') (TOWN_PROPS ? drawBench : drawSquareBench)(p);
       else if(o.t==='lamp') (TOWN_PROPS ? drawLampPost : drawSquareLamp)(p, t);
       else if(o.t==='kit'){ ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(x, y + 2, o.h*0.4, o.h*0.08, 0, 0, Math.PI*2); ctx.fill(); kitSprite(o.k, x, y, o.h); }
+      else if(o.t==='blk'){ if(blkReady(o.k)) blkFront(o.k, x, y, BLK.S*(o.s || 1)); }
+      else if(o.t==='palm') hb3Palm(p);
+      else if(o.t==='umbrella') hb3Umbrella(p);
       ctx.globalAlpha = 1;
     }]);
   }
@@ -8244,7 +8483,7 @@ function levelText(def, d){
   const out = [];
   for(const k in d){
     const v = d[k];
-    if(k==='dmg') out.push(`+${v} damage`);
+    if(k==='dmg') out.push(CC_LABEL[evolvedFrom(def.key)] || `+${v} damage`);      // (non-fish weapons don't feed: they stun / push harder)
     else if(k==='cd') out.push(`${v<0?'−':'+'}${Math.abs(v)}s cooldown`);
     else if(k==='amount') out.push(`+${v} ${def.unit||''}`.trim());
     else if(k==='pierce') out.push(`+${v} pierce`);
@@ -8511,7 +8750,7 @@ function startRun(opts){
   // how many cats this area still hides: silhouettes under the chip, and a callout after the mission intro
   renderDiscStrip();
   { const here = undiscoveredIn(stage), all = stageCatKeys(stage).length; if(here.length && !save.introRun) pending.push({t:4.6, fn:()=>callout(`<div class="co-head"><b>Cats to discover</b><button class="v2round v2x co-x" aria-label="Close">X</button></div><div class="co-sub">${stage.name} · ${all - here.length} of ${all} found</div><div class="co-grid">${here.slice(0, 10).map(k=>`<div class="co-cell"><i><img src="${catIconURL(ENEMIES[k], 56, true)}" alt=""></i><span>???</span></div>`).join('')}</div>`, 'dim w600', 3400)}); }
-  royalRunStart();
+  royalRunStart(); questRunStart();
   if(opts && opts.prep === true) return;          // the opening story sets the map up, then calls beginRun()
   beginRun();
 }
@@ -10228,40 +10467,46 @@ function exitHarbor(){
 
 /* ---- bounties (requests from locals) ---- */
 function activeBounties(){ return (save.bounties||[]); }
+/* NPCs only ask you to fetch something specific: their lost cat (a named cat of a given breed, wandering somewhere
+   out on one area's map) or a lost item (lying somewhere on one area's map). On your next run there it appears,
+   with an arrow pointing to it; walk up to it to bring it home. (Princess Rosalind's Sebastian is the big one.) */
+const LOST_PET_NAMES = ['Biscuit','Mochi','Pickles','Noodle','Sir Whiskers','Pumpkin','Olive','Tofu','Pepper','Marzipan','Clementine','Waffles','Bean','Luna','Ziggy'];
+const LOST_ITEMS = [
+  {ic:'👓', name:'reading glasses', say:'I put my reading glasses down for one second'},
+  {ic:'🔑', name:'house keys', say:'My house keys fell out of my pocket'},
+  {ic:'📿', name:'pearl necklace', say:'My grandmother’s pearl necklace snapped off'},
+  {ic:'🧣', name:'knitted scarf', say:'The wind took my knitted scarf'},
+  {ic:'🎩', name:'best hat', say:'A gust blew my best hat clean off'},
+  {ic:'📖', name:'recipe book', say:'I left my recipe book on a bench'},
+  {ic:'🧸', name:'teddy bear', say:'My little one dropped her teddy bear'},
+  {ic:'⌚', name:'pocket watch', say:'My father’s pocket watch slipped off its chain'},
+  {ic:'🪈', name:'tin whistle', say:'I lost my tin whistle'},
+];
 function makeBounty(){
-  const taken = new Set(activeBounties().map(b=>b.type+(b.cat||b.stage||'')));
-  const pool = [];
-  const normal = ALL_CAT_DEFS.filter(d=>d.ai!=='boss' && !d.royal);
-  const unknown = normal.filter(d=>!collected.has(d.key));
-  const findFrom = (unknown.length ? unknown : normal).filter(d=>!taken.has('find'+d.key));
-  if(findFrom.length){
-    const d = findFrom[Math.floor(Math.random()*findFrom.length)], known = collected.has(d.key);
-    pool.push({type:'find', cat:d.key, goal:1, reward:70 + d.xp*18, w:unknown.length ? 4 : 1.5,
-      say: known ? `Could you feed a ${CAT_NAMES[d.key]} for me? It ${d.trait}. Bring me the story!` : `I keep seeing a cat that ${d.trait}… nobody knows what it is! Find it and feed it for me?`});
-  }
-  const feedFrom = normal.filter(d=>collected.has(d.key) && !taken.has('feed'+d.key));
-  if(feedFrom.length){
-    const d = feedFrom[Math.floor(Math.random()*feedFrom.length)];
-    const n = Math.round((d.hp >= 60 ? 15 : d.hp >= 25 ? 30 : 50) * rand(0.8, 1.3) / 5)*5;
-    pool.push({type:'feed', cat:d.key, goal:n, reward:Math.round(30 + n*1.6*Math.max(1, d.xp*0.6)), w:3,
-      say:`${CAT_NAMES[d.key]}s keep raiding my nets! Feed ${n} of them, would you? Over as many trips as you like.`});
-  }
-  if(!taken.has('boss')) pool.push({type:'boss', goal:1, reward:220, w:1, say:'A giant cat ate my rowboat. My ROWBOAT! Feed one of those bosses for me: the Big Cream Cat or the Narwhal Cat, I don’t care which.'});
-  if(!taken.has('dig')){ const n = 2 + Math.floor(Math.random()*3); pool.push({type:'dig', goal:n, reward:45*n, w:1.5, say:`I collect old treasure maps. Dig up ${n} treasure spots out there and I'll pay you for the trouble.`}); }
-  const open = STAGES.filter(s=>isUnlocked(s.key) && !taken.has('survive'+s.key));
-  if(open.length){
-    const s = open[Math.floor(Math.random()*open.length)];
-    const best = Math.floor(((save.stats.best||{})[s.key]||0)/60);
-    const m = clamp(best + 2, 4, 15);
-    pool.push({type:'survive', stage:s.key, goal:m*60, reward:35*m, w:2, say:`I bet you can't last ${m}:00 in ${s.name}. Prove me wrong and the gold is yours!`});
-  }
-  let r = Math.random()*pool.reduce((a,p)=>a+p.w, 0), pick = pool[0];
-  for(const p of pool){ if(r < p.w){ pick = p; break; } r -= p.w; }
-  return Object.assign({prog:0, done:false}, pick);
+  const takenStage = new Set(activeBounties().filter(b=>!b.done && b.stage).map(b=>b.stage + b.type));
+  const open = STAGES.filter(s=>isUnlocked(s.key));
+  const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+  const lostCat = ()=>{
+    const s = pick(open.filter(s=>!takenStage.has(s.key + 'lostcat')).length ? open.filter(s=>!takenStage.has(s.key + 'lostcat')) : open);
+    const breeds = ALL_CAT_DEFS.filter(d=>d.ai!=='boss' && !d.royal && collected.has(d.key));
+    const d = breeds.length ? pick(breeds) : ALL_CAT_DEFS.find(d=>d.ai!=='boss' && !d.royal);
+    const pet = pick(LOST_PET_NAMES);
+    return {type:'lostcat', stage:s.key, cat:d.key, pet, goal:1, reward:120 + Math.round(Math.random()*6)*10,
+      say:`My cat ${pet} ran off into ${s.name}! ${pet}’s a ${CAT_NAMES[d.key]}, the friendliest one you’ll ever meet. Please find ${pet} and bring them home?`};
+  };
+  const lostItem = ()=>{
+    const s = pick(open.filter(s=>!takenStage.has(s.key + 'lostitem')).length ? open.filter(s=>!takenStage.has(s.key + 'lostitem')) : open);
+    const i = Math.floor(Math.random()*LOST_ITEMS.length), it = LOST_ITEMS[i];
+    return {type:'lostitem', stage:s.key, item:i, goal:1, reward:90 + Math.round(Math.random()*6)*10,
+      say:`${it.say} somewhere in ${s.name}, and now it’s gone! Could you look for my ${it.name} ${it.ic} next time you’re out there?`};
+  };
+  return Object.assign({prog:0, done:false, id:Date.now().toString(36) + Math.floor(Math.random()*1e6).toString(36)}, Math.random() < 0.5 ? lostCat() : lostItem());
 }
 function bountyText(b){
+  const area = (STAGES.find(s=>s.key===b.stage)||{}).name;
   return {find:`Find & feed a ${collected.has(b.cat) ? CAT_NAMES[b.cat] : '??? Cat'}`, feed:`Feed ${b.goal} ${CAT_NAMES[b.cat]}s`, boss:'Feed a boss cat',
-    royal:'Catch Sebastian with caviar plates 👑', dig:`Dig up ${b.goal} treasure spots`, survive:`Survive ${fmtTime(b.goal)} in ${(STAGES.find(s=>s.key===b.stage)||{}).name}`}[b.type];
+    royal:'Catch Sebastian with caviar plates 👑', dig:`Dig up ${b.goal} treasure spots`, survive:`Survive ${fmtTime(b.goal)} in ${area}`,
+    lostcat:`Find ${b.pet} the ${CAT_NAMES[b.cat]} in ${area}`, lostitem:`Find the ${(LOST_ITEMS[b.item]||{}).name} ${(LOST_ITEMS[b.item]||{}).ic||''} in ${area}`}[b.type];
 }
 function bountyCount(b){ return b.done ? '✓ done' : b.type==='survive' ? 'best '+fmtTime(b.prog) : `${b.prog}/${b.goal}`; }
 // called during runs
@@ -10274,6 +10519,7 @@ function bountyEvent(type, key){
     if(type==='boss' && b.type==='boss') hit = true;
     if(type==='cat' && b.type==='royal' && key==='royal') hit = true;
     if(type==='dig' && b.type==='dig') hit = true;
+    if(type==='fetch' && b.id && b.id===key) hit = true;
     if(!hit) continue;
     b.prog = Math.min(b.goal, b.prog+1); changed = true;
     if(b.prog >= b.goal){ b.done = true; showBanner(`📮 Mission done! See ${b.giver} at the harbor for ${b.reward} 🪙`, 2200); }
@@ -11247,8 +11493,8 @@ const HB3_PROPS = [
   ['lamp', -880, -120, 'harbor'], ['lamp', 880, -120, 'harbor'], ['lamp', -420, 380, 'harbor'], ['lamp', 380, 380, 'harbor'],
   ['bush', -430, -220, 'harbor', '#f2d45a', 0.8], ['bush', 30, -225, 'harbor', '#7cc35c', 0.7], ['bush', 470, -220, 'harbor', '#9fd36a', 0.75],
   ['bench', -560, 300, 'harbor'], ['bench', -60, 300, 'harbor'],
-  ['kit', -820, 380, 'harbor', 'pinkPot', 50], ['kit', 820, 380, 'harbor', 'flowerPot', 54], ['kit', -40, -250, 'harbor', 'blueFlowers', 44],
-  ['kit', -1420, -120, 'meadow', 'lemonTree', 110], ['kit', -1000, 260, 'meadow', 'flowerPot', 50], ['lamp', -1000, -150, 'meadow'],
+  // (the outlined 2D kit plants are gone: the island is all block-outs now)
+  ['tree', -1420, -120, 'meadow', '', 0.9], ['lamp', -1000, -150, 'meadow'],
   ['tree', -1350, -1240, 'market', '#73b24f', 1.1], ['tree', -1100, -900, 'market', '#5f9a42', 1.25], ['tree', -300, -1250, 'market', '#73b24f', 1],
   ['tree', 60, -900, 'market', '#8cc65a', 1.15], ['tree', -800, -700, 'market', '#5f9a42', 0.9], ['bush', -500, -800, 'market', '#f2d45a', 0.9],
   ['bush', -1300, -680, 'market', '#9fd36a', 0.8], ['bench', -330, -770, 'market'], ['mush', -200, -700, 'market', '', 1], ['mush', -180, -686, 'market', '', 0.8],
@@ -11532,6 +11778,45 @@ function hbSeaShimmer(){
     if(h3 > 0.45){ ctx.beginPath(); ctx.ellipse(sx + 9*s, sy + 3*s, 3*s, 1.4*s, 0, 0, TAU); ctx.fill(); }
   }
 }
+/* Chimney smoke: soft puffs rising from the block-outs' chimneys, growing, drifting downwind and fading.
+   [chimney x, chimney y (metres, Blender: +y = north), height of its top (m), building depth D (m)] —
+   the building's sprite is anchored at its front-centre, so the chimney is (D/2 + y) behind that.        */
+const CHIMNEYS = {big_fish_shop:[2.8, 1.2, 9.9, 6.0], townhouse_yellow:[1.2, 0.8, 10.8, 4.6], trattoria:[2.6, 0.8, 7.9, 5.5]};
+function hbChimneySmoke(){
+  if(!isoOn()) return;
+  const t = performance.now()/1000, Z = viewZoom();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for(const h of HB3_HOUSES){
+    const c = CHIMNEYS[h.blk]; if(!c || !blkOn(h.blk)) continue;
+    const wx = h.x + c[0]*BLK.S, wy = h.y - (c[1] + c[3]/2)*BLK.S, [bx, by] = isoP(wx, wy, c[2]*BLK.S), w = windAt(wx, wy);
+    if(bx < -200 || bx > W + 200 || by < -200 || by > H + 200) continue;
+    for(let i=0;i<6;i++){
+      const ph = (t*0.26 + i/6 + (h.x % 97)/97) % 1;
+      const x = bx + (ph*52*(0.6 + w*0.5) + Math.sin(ph*6 + i)*4)*Z, y = by - ph*120*Z, r = (5 + ph*17)*Z;
+      ctx.globalAlpha = Math.sin(Math.PI*Math.min(1, ph*1.4))*(1 - ph)*0.85;
+      vfxPuff(x, y, r, '#f2eee8', '#ffffff', '#cbc5d6', i*0.37);
+    }
+  }
+  ctx.restore();
+}
+// grass tufts scattered over the island's lawns, swaying in the wind (pinned to the ground, so they pan with it)
+function hbGrassTufts(){
+  if(!blkReady('grass_tuft')) return;
+  const B = isoBounds(60), C = 64;
+  for(const L of HB3_LAND){
+    if(L.ground !== 'grass' || hb3Alpha(L.key) < 1) continue;
+    for(const r of L.rects){
+      for(let j = Math.floor(Math.max(r.y0, B.top)/C); j <= Math.ceil(Math.min(r.y1, B.bottom)/C); j++)
+        for(let i = Math.floor(Math.max(r.x0, B.left)/C); i <= Math.ceil(Math.min(r.x1, B.right)/C); i++){
+          const h = sqHash(i*3 + 7, j*5 + 11); if(h > 0.42) continue;
+          const x = i*C + sqHash(i, j*9 + 2)*C, y = j*C + sqHash(i*7 + 1, j)*C;
+          if(x < r.x0 + 16 || x > r.x1 - 16 || y < r.y0 + 16 || y > r.y1 - 10) continue;
+          billboard(x, y, 0, 0); blkFit('grass_tuft', x, y, 26 + h*30);
+        }
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
 // a foam ring where something stands in the water (screen space): ellipse rx × ry, rotated `rot`
 function foamRing(x, y, rx, ry, rot){
   const u = seaPhase(), ph = u*Math.PI*2, k = 1 + 0.12*Math.sin(ph);
@@ -11630,7 +11915,7 @@ function harborRender3(){
   if(isoOn()){
     ctx.restore(); $('glc').style.visibility = 'hidden';
     const isoWorld = ()=>{ ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(W/2, H/2); ctx.scale(viewZoom(), viewZoom()*ISO.FY); ctx.rotate(Math.PI/4); ctx.translate(-camera.x, -camera.y); };
-    isoWorld(); hb3Ground('sea'); ctx.setTransform(1, 0, 0, 1, 0, 0); hbSeaShimmer(); isoCliffs(); isoWorld(); hb3Ground('top'); ctx.setTransform(1, 0, 0, 1, 0, 0); isoLockLabels();
+    isoWorld(); hb3Ground('sea'); ctx.setTransform(1, 0, 0, 1, 0, 0); hbSeaShimmer(); isoCliffs(); isoWorld(); hb3Ground('top'); ctx.setTransform(1, 0, 0, 1, 0, 0); hbGrassTufts(); isoLockLabels();
   } else {
   const Z = viewZoom();
   const FY = viewSquash();
@@ -11694,6 +11979,7 @@ function harborRender3(){
   if(isoOn()) for(const it of items) it[0] = it[4] != null ? it[4] : isoDepth(it[1], it[2]) + (it[0] - it[2]);
   items.sort((a, b)=>a[0] - b[0]);
   for(const [, x, y, fn] of items){ billboard(x, y, 0, 0); ctx.save(); fn(); ctx.restore(); }
+  hbChimneySmoke();                       // smoke over the rooftops
   // hearts and coins
   for(const p of hb.parts){
     billboard(p.x, hb.y, 0, 0); ctx.save(); ctx.globalAlpha = Math.min(1, p.life*2);

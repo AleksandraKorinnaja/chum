@@ -1699,7 +1699,7 @@ def setup_sprite_render(scene):
 MESH_FLAT = 0.55
 FRONT_ELEV = math.atan(MESH_FLAT)
 FLAT_CARDS = {"grass_tuft"}   # flat alpha cards, rendered straight on (no tilt, no stretch)
-ALSO_FRONT = {"trattoria", "fish_shop", "gelateria"}   # also rendered from the front as <name>_front
+ALSO_FRONT = {"trattoria", "fish_shop", "gelateria", "townhouse_yellow", "townhouse_white", "townhouse_small", "chapel"}   # also rendered from the front as <name>_front
 # run props that also stand on the harbor island: also rendered from the harbor's corner camera as <name>_iso
 ALSO_ISO = {"street_lamp", "bush_yellow", "bush_green", "bush_lime", "mushroom", "tree_round", "tree_poplar", "pampas",
             # the Cat Sanctuary's furniture, for the 3/4 room
